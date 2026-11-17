@@ -32,13 +32,13 @@
   }
 
   const placementKey = $derived(
-    `${String(router.callbackActive)}:${router.current}:${String(layout.railCollapsed)}:${String(layout.isDock)}`,
+    `${router.current}:${String(layout.railCollapsed)}:${String(layout.isDock)}`,
   );
 
   // Re-measure whenever the active item or the rail geometry changes.
   $effect(() => {
-    // `place` writes `box`: untracked, so the effect does not re-run on its own write (it looped on the Spotify callback screen,
-    // which has no current item). `rail` is read here because the first run happens before it is bound.
+    // `place` writes `box`: untracked, so the effect does not re-run on its own write.
+    // `rail` is read here because the first run happens before it is bound.
     if (placementKey && rail) untrack(place);
     if (!animated) requestAnimationFrame(() => (animated = true));
   });

@@ -1,7 +1,6 @@
 import { appDb } from './db';
 
-/** `spotifyToken` is the legacy record that also held the access token; it is only read to migrate and then deleted. */
-export type SecretName = 'spicyKey' | 'spotifyClientId' | 'spotifyRefreshToken' | 'spotifyToken';
+export type SecretName = 'spicyKey';
 
 export interface SecretStore {
   get(name: SecretName): Promise<string>;

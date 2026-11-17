@@ -1,17 +1,19 @@
 import { mount } from 'svelte';
 import { registerServiceWorker } from '@/features/pwa/swClient';
+import { runWebStorageMigrations } from '@/features/storage/cleanupMigration';
 import App from '@/ui/App.svelte';
 import { i18n } from '@/ui/i18n.svelte';
 import { exportQueue } from '@/ui/state/exportQueue.svelte';
 import { library } from '@/ui/state/library.svelte';
 import { spicyKey } from '@/ui/state/spicyKey.svelte';
-import { spotifyStatus } from '@/ui/state/spotify.svelte';
 import { notifications } from '@/ui/state/toasts.svelte';
 import '@/ui/styles/tokens.css';
 import '@/ui/styles/base.css';
 
 const target = document.getElementById('app');
 if (!target) throw new Error('Missing #app mount point in index.html.');
+
+runWebStorageMigrations();
 
 const isSeeded = import.meta.env.DEV && new URLSearchParams(location.search).has('seed');
 if (isSeeded) {
@@ -21,7 +23,6 @@ if (isSeeded) {
 void library.refresh();
 void exportQueue.init();
 void spicyKey.load();
-if (!isSeeded) void spotifyStatus.load();
 mount(App, { target });
 
 if ('serviceWorker' in navigator) {

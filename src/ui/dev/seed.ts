@@ -1,9 +1,7 @@
 import { exportQueue } from '@/ui/state/exportQueue.svelte';
 import { player } from '@/ui/state/player.svelte';
-import { spotifyStatus } from '@/ui/state/spotify.svelte';
 
 // Dev-only fixture (`?seed`) so the shell can be inspected and screenshotted with a populated player and export queue.
-spotifyStatus.setConnected(true);
 player.load(
   { title: 'Marea alta', artist: 'Los Cuervos', tone: 2 },
   { playing: true, progress: 0.38 },

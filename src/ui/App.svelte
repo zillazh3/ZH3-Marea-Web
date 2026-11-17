@@ -2,7 +2,6 @@
   import type { Component } from 'svelte';
   import { router } from './router/router.svelte';
   import type { RouteId } from './router/routes';
-  import Callback from './screens/Callback.svelte';
   import Editor from './screens/Editor.svelte';
   import Exports from './screens/Exports.svelte';
   import Home from './screens/Home.svelte';
@@ -24,9 +23,5 @@
 </script>
 
 <Shell>
-  {#if router.callbackActive}
-    <Callback />
-  {:else}
-    <Screen />
-  {/if}
+  <Screen />
 </Shell>

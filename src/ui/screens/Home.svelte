@@ -1,11 +1,5 @@
 <script lang="ts">
-  import {
-    createFromSpotifyTrack,
-    openDemo,
-    openProjectFile,
-    openSaved,
-    openTtml,
-  } from '../actions';
+  import { openDemo, openProjectFile, openSaved, openTtml } from '../actions';
   import Button from '../components/Button.svelte';
   import ScreenHead from '../components/ScreenHead.svelte';
   import Thumb from '../components/Thumb.svelte';
@@ -13,7 +7,7 @@
   import { router } from '../router/router.svelte';
   import Cover from '../shell/Cover.svelte';
   import { library } from '../state/library.svelte';
-  import { spotifyStatus } from '../state/spotify.svelte';
+  import { nowPlaying } from '../state/nowPlaying.svelte';
 
   /** Thumbnails in the "recent" strip; the rest live in Biblioteca. */
   const RECENT_COUNT = 12;
@@ -22,15 +16,6 @@
 
   const m = $derived(i18n.m);
   const recent = $derived(library.items.slice(0, RECENT_COUNT));
-  let openingNow = $state(false);
-
-  async function openCurrentTrack(): Promise<void> {
-    const track = spotifyStatus.nowPlaying?.track;
-    if (!track) return;
-    openingNow = true;
-    await createFromSpotifyTrack(track);
-    openingNow = false;
-  }
 </script>
 
 <ScreenHead title={m.nav.home} />
@@ -54,39 +39,28 @@
   </div>
 </div>
 
-{#if spotifyStatus.connected}
-  {@const pb = spotifyStatus.nowPlaying}
-  <section class="card now-card" aria-label={m.home.spotifyNowTitle}>
+{#if nowPlaying.available && nowPlaying.current}
+  {@const pb = nowPlaying.current}
+  <section class="card now-card" aria-label={m.player.nowPlaying}>
     <div class="now-head">
-      <h2>{m.home.spotifyNowTitle}</h2>
-      <Button
-        disabled={spotifyStatus.nowPlayingLoading}
-        onclick={() => void spotifyStatus.refreshNowPlaying()}
-      >
-        {m.home.spotifyRefresh}
+      <h2>{m.player.nowPlaying}</h2>
+      <Button disabled={nowPlaying.loading} onclick={() => void nowPlaying.refresh()}>
+        {m.common.retry}
       </Button>
     </div>
-    {#if pb}
-      <div class="now-row">
-        <div class="now-art">
-          {#if pb.track.coverUrl}
-            <img src={pb.track.coverUrl} alt="" />
-          {:else}
-            <Cover tone={0} />
-          {/if}
-        </div>
-        <div class="now-meta">
-          <div class="now-track">{pb.track.title}</div>
-          <div class="now-artist">{pb.track.artist}</div>
-          <div class="caption">{pb.isPlaying ? m.home.spotifyPlaying : m.home.spotifyPaused}</div>
-        </div>
-        <Button variant="primary" disabled={openingNow} onclick={() => void openCurrentTrack()}>
-          {openingNow ? m.search.fetching : m.home.spotifyOpenInEditor}
-        </Button>
+    <div class="now-row">
+      <div class="now-art">
+        {#if pb.track.coverUrl}
+          <img src={pb.track.coverUrl} alt="" crossorigin="anonymous" />
+        {:else}
+          <Cover tone={0} />
+        {/if}
       </div>
-    {:else}
-      <p class="caption">{m.home.spotifyIdle}</p>
-    {/if}
+      <div class="now-meta">
+        <div class="now-track">{pb.track.title}</div>
+        <div class="now-artist">{pb.track.artist}</div>
+      </div>
+    </div>
   </section>
 {/if}
 

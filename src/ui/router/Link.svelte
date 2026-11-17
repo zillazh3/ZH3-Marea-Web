@@ -24,7 +24,7 @@
 <a
   {...rest}
   href={hashFor(route)}
-  aria-current={!router.callbackActive && router.current === route ? 'page' : undefined}
+  aria-current={router.current === route ? 'page' : undefined}
   {onclick}
 >
   {@render children()}

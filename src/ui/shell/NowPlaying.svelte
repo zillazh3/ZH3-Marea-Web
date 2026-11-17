@@ -2,68 +2,66 @@
   import Icon from '../icons/Icon.svelte';
   import { i18n } from '../i18n.svelte';
   import { layout } from '../state/layout.svelte';
+  import { nowPlaying } from '../state/nowPlaying.svelte';
   import { player } from '../state/player.svelte';
-  import { spotifyStatus } from '../state/spotify.svelte';
   import Cover from './Cover.svelte';
   import { tip } from './tooltip.svelte';
 
   const m = $derived(i18n.m.player);
-  // The open clip wins (it has transport controls); otherwise show what Spotify is playing.
+  // The open clip wins (it has transport controls); otherwise show an external NowPlayingProvider track when active.
   const track = $derived(player.track);
-  const spotify = $derived(spotifyStatus.connected ? spotifyStatus.nowPlaying : null);
-  const title = $derived(track?.title ?? spotify?.track.title ?? null);
-  const subtitle = $derived(
-    track?.artist ??
-      spotify?.track.artist ??
-      (spotifyStatus.connected ? m.playOnSpotify : m.connectSpotify),
-  );
+  const external = $derived(nowPlaying.current);
+  const title = $derived(track?.title ?? external?.track.title ?? null);
+  const subtitle = $derived(track?.artist ?? external?.track.artist ?? '');
 </script>
 
-<div
-  class="np"
-  class:collapsed={layout.railCollapsed}
-  role="group"
-  aria-label={m.nowPlaying}
-  {@attach tip(
-    () => (title ? `${title}, ${subtitle}` : m.nothingPlaying),
-    () => layout.railCollapsed,
-  )}
->
-  <div class="cv">
+{#if track ?? external}
+  <div
+    class="np"
+    class:collapsed={layout.railCollapsed}
+    role="group"
+    aria-label={m.nowPlaying}
+    {@attach tip(
+      () => (title ? `${title}, ${subtitle}` : m.nothingPlaying),
+      () => layout.railCollapsed,
+    )}
+  >
+    <div class="cv">
+      {#if track}
+        <Cover tone={track.tone} />
+        <i class="prog" style:width="{player.progress * 100}%"></i>
+      {:else if external?.track.coverUrl}
+        <img src={external.track.coverUrl} alt="" crossorigin="anonymous" />
+      {:else}
+        <span class="empty"><Icon name="play" /></span>
+      {/if}
+    </div>
+    <div class="meta">
+      <div class="t">{title ?? m.nothingPlaying}</div>
+      <div class="a">{subtitle}</div>
+    </div>
     {#if track}
-      <Cover tone={track.tone} />
-      <i class="prog" style:width="{player.progress * 100}%"></i>
-    {:else if spotify?.track.coverUrl}
-      <img src={spotify.track.coverUrl} alt="" />
-    {:else}
-      <span class="empty"><Icon name="play" /></span>
+      <div class="ctl">
+        <button class="icon-btn" type="button" aria-label={m.previous} disabled>
+          <Icon name="skip-back" />
+        </button>
+        <button
+          class="icon-btn"
+          type="button"
+          aria-label={player.playing ? m.pause : m.play}
+          onclick={() => {
+            player.togglePlaying();
+          }}
+        >
+          <Icon name={player.playing ? 'pause' : 'play'} />
+        </button>
+        <button class="icon-btn" type="button" aria-label={m.next} disabled>
+          <Icon name="skip-forward" />
+        </button>
+      </div>
     {/if}
   </div>
-  <div class="meta">
-    <div class="t">{title ?? m.nothingPlaying}</div>
-    <div class="a">{subtitle}</div>
-  </div>
-  {#if track}
-    <div class="ctl">
-      <button class="icon-btn" type="button" aria-label={m.previous} disabled>
-        <Icon name="skip-back" />
-      </button>
-      <button
-        class="icon-btn"
-        type="button"
-        aria-label={player.playing ? m.pause : m.play}
-        onclick={() => {
-          player.togglePlaying();
-        }}
-      >
-        <Icon name={player.playing ? 'pause' : 'play'} />
-      </button>
-      <button class="icon-btn" type="button" aria-label={m.next} disabled>
-        <Icon name="skip-forward" />
-      </button>
-    </div>
-  {/if}
-</div>
+{/if}
 
 <style>
   .np {

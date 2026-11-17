@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  appUrlFor,
-  hasSpotifyCallbackQuery,
-  hashFor,
-  pathFor,
-  ROUTES,
-  routeFromHash,
-} from './routes';
+import { appUrlFor, hashFor, pathFor, ROUTES, routeFromHash } from './routes';
 
 describe('routes', () => {
   it('round-trips every route through its hash', () => {
@@ -27,11 +20,8 @@ describe('routes', () => {
     expect(routeFromHash('')).toBe('home');
   });
 
-  it('detects Spotify OAuth callback query parameters and cleans them from appUrlFor', () => {
-    expect(hasSpotifyCallbackQuery('?code=abc&state=xyz')).toBe(true);
-    expect(hasSpotifyCallbackQuery('?error=access_denied&state=xyz')).toBe(true);
-    expect(hasSpotifyCallbackQuery('?seed')).toBe(false);
-    expect(appUrlFor('settings', '?code=abc&state=xyz')).toBe('/app/#settings');
+  it('preserves query parameters in appUrlFor', () => {
+    expect(appUrlFor('settings')).toBe('/app/#settings');
     expect(appUrlFor('home', '?seed=1')).toBe('/app/?seed=1#home');
   });
 });

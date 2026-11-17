@@ -26,17 +26,9 @@ export function routeFromHash(hash: string): RouteId {
   return ROUTES.find((route) => route === cleaned) ?? 'home';
 }
 
-export function hasSpotifyCallbackQuery(search: string): boolean {
-  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
-  return params.has('code') || params.has('error');
-}
-
-/** Keeps non-OAuth query parameters (such as `?seed` in local development) when rewriting the app URL. */
+/** Keeps query parameters (such as `?seed` in local development) when rewriting the app URL. */
 export function appUrlFor(route: RouteId, search = ''): string {
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
-  params.delete('code');
-  params.delete('state');
-  params.delete('error');
   const cleanSearch = params.toString();
   return `${APP_BASE_PATH}${cleanSearch ? `?${cleanSearch}` : ''}${HASHES[route]}`;
 }

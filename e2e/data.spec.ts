@@ -11,7 +11,7 @@ test.describe('data hygiene', () => {
     await expect(page.getByRole('button', { name: 'Abrir Marea de luz' })).toBeVisible();
     await page.evaluate(() => {
       localStorage.setItem('zh3marea.preferences', '{"theme":"light"}');
-      sessionStorage.setItem('zh3marea.spotify.pkce', '{}');
+      sessionStorage.setItem('zh3marea.extra', '{}');
     });
 
     await page.goto('/app/#settings');

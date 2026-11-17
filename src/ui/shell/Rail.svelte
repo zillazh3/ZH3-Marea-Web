@@ -4,7 +4,6 @@
   import { exportQueue } from '../state/exportQueue.svelte';
   import { layout } from '../state/layout.svelte';
   import { palette } from '../state/palette.svelte';
-  import { spotifyStatus } from '../state/spotify.svelte';
   import ExportRing from './ExportRing.svelte';
   import NavItem from './NavItem.svelte';
   import NowPlaying from './NowPlaying.svelte';
@@ -96,17 +95,6 @@
     <ul class="nav">
       <li><NavItem route="settings" icon="settings" label={m.nav.settings} /></li>
     </ul>
-    <div
-      class="status"
-      {@attach tip(
-        () => (spotifyStatus.connected ? m.shell.spotifyConnected : m.shell.spotifyDisconnected),
-        () => layout.railCollapsed,
-      )}
-    >
-      <i class="dot" class:ok={spotifyStatus.connected}></i>
-      <span>{spotifyStatus.connected ? m.shell.spotifyConnected : m.shell.spotifyDisconnected}</span
-      >
-    </div>
     <NowPlaying />
   {/if}
 </nav>
@@ -214,39 +202,14 @@
   }
 
   .cmd span,
-  .cmd kbd,
-  .status span {
+  .cmd kbd {
     transition: opacity var(--dur-label);
   }
 
   .collapsed .cmd span,
-  .collapsed .cmd kbd,
-  .collapsed .status span {
+  .collapsed .cmd kbd {
     opacity: 0;
     pointer-events: none;
-  }
-
-  .status {
-    display: grid;
-    grid-template-columns: 56px 1fr;
-    align-items: center;
-    height: 30px;
-    color: var(--muted);
-    font-size: var(--fs-sm);
-    white-space: nowrap;
-  }
-
-  .dot {
-    justify-self: center;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--faint);
-  }
-
-  .dot.ok {
-    background: var(--ok);
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 18%, transparent);
   }
 
   .count {

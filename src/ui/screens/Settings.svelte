@@ -12,7 +12,6 @@
   import { layout } from '../state/layout.svelte';
   import { preferences } from '../state/preferences.svelte';
   import { spicyKey } from '../state/spicyKey.svelte';
-  import { spotifyRedirectUri, spotifyStatus } from '../state/spotify.svelte';
   import { notifications } from '../state/toasts.svelte';
   import WipeDataCard from './WipeDataCard.svelte';
 
@@ -32,67 +31,36 @@
   ]);
 
   let keyDraft = $state(spicyKey.value);
+  let keyTouched = $state(false);
   let testing = $state(false);
-  let clientIdDraft = $state(spotifyStatus.clientId);
-  let connectingSpotify = $state(false);
-  const redirectUri = spotifyRedirectUri();
   const sourceUrl = configuredSourceUrl();
 
   // The stored key arrives after the first paint; show it unless the user already started typing.
   $effect(() => {
-    if (keyDraft === '') keyDraft = spicyKey.value;
+    const stored = spicyKey.value;
+    if (!keyTouched) keyDraft = stored;
   });
-
-  $effect(() => {
-    if (clientIdDraft === '') clientIdDraft = spotifyStatus.clientId;
-  });
-
-  async function saveSpotifyClientId(): Promise<void> {
-    await spotifyStatus.saveClientId(clientIdDraft);
-    clientIdDraft = spotifyStatus.clientId;
-  }
-
-  async function connectSpotify(): Promise<void> {
-    connectingSpotify = true;
-    try {
-      await saveSpotifyClientId();
-      const url = await spotifyStatus.startConnect('settings');
-      location.assign(url);
-    } catch (error) {
-      notifications.show(describeError(i18n.m, error), 'error');
-      connectingSpotify = false;
-    }
-  }
-
-  async function disconnectSpotify(): Promise<void> {
-    await spotifyStatus.disconnect();
-    notifications.show(m.settings.spotifyDisconnectedToast);
-  }
-
-  async function copyRedirectUri(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(redirectUri);
-      notifications.show(m.settings.spotifyCopied, 'ok');
-    } catch {
-      notifications.show(m.errors.unknown, 'error');
-    }
-  }
 
   async function saveKey(): Promise<boolean> {
-    const previous = spicyKey.value;
-    const stored = await spicyKey.save(keyDraft);
-    keyDraft = spicyKey.value;
-    if (!stored) notifications.show(m.toast.notSaved, 'error');
-    else if (spicyKey.value !== previous) {
-      notifications.show(spicyKey.value ? m.settings.spicySaved : m.settings.spicyRemoved);
+    try {
+      const previous = spicyKey.value;
+      const stored = await spicyKey.save(keyDraft);
+      keyDraft = spicyKey.value;
+      if (!stored) notifications.show(m.settings.spicyNotSaved);
+      else if (spicyKey.value !== previous) {
+        notifications.show(spicyKey.value ? m.settings.spicySaved : m.settings.spicyRemoved);
+      }
+      return true;
+    } catch (error) {
+      notifications.show(describeError(i18n.m, error), 'error');
+      return false;
     }
-    return stored;
   }
 
   async function testKey(): Promise<void> {
     testing = true;
     try {
-      await saveKey();
+      if (!(await saveKey())) return;
       await spicy.checkKey();
       notifications.show(m.settings.spicyWorks, 'ok');
     } catch (error) {
@@ -149,7 +117,8 @@
     {/if}
   </section>
 
-  <section class="card">
+  <details class="card advanced">
+    <summary>{m.settings.advanced}</summary>
     <h2>{m.settings.spicyTitle}</h2>
     <p class="hint">{m.settings.spicyIntro}</p>
     <div class="field">
@@ -161,6 +130,7 @@
         spellcheck="false"
         aria-describedby="spicy-hint"
         bind:value={keyDraft}
+        oninput={() => (keyTouched = true)}
         onchange={() => void saveKey()}
       />
     </div>
@@ -170,50 +140,7 @@
         {testing ? m.settings.spicyTesting : m.settings.spicyTest}
       </Button>
     </div>
-  </section>
-
-  <section class="card">
-    <h2>{m.settings.spotifyTitle}</h2>
-    <p class="hint">{m.settings.spotifyIntro}</p>
-    <div class="field">
-      <label class="label" for="spotify-client-id">{m.settings.spotifyClientId}</label>
-      <input
-        id="spotify-client-id"
-        type="text"
-        autocomplete="off"
-        spellcheck="false"
-        placeholder={m.settings.spotifyClientIdPlaceholder}
-        bind:value={clientIdDraft}
-        onchange={() => void saveSpotifyClientId()}
-      />
-    </div>
-    <div class="row">
-      <span class="hint">
-        {spotifyStatus.connected
-          ? m.settings.spotifyStatusConnected
-          : m.settings.spotifyStatusDisconnected}
-      </span>
-      <div class="btn-row">
-        {#if spotifyStatus.connected}
-          <Button onclick={() => void disconnectSpotify()}>{m.settings.spotifyDisconnect}</Button>
-        {/if}
-        <Button
-          variant="primary"
-          disabled={connectingSpotify}
-          onclick={() => void connectSpotify()}
-        >
-          {connectingSpotify ? m.settings.spotifyConnecting : m.settings.spotifyConnect}
-        </Button>
-      </div>
-    </div>
-    <div class="field">
-      <label class="label" for="spotify-redirect-uri">{m.settings.spotifyRedirectUri}</label>
-      <div class="uri-row">
-        <input id="spotify-redirect-uri" type="text" readonly value={redirectUri} />
-        <Button onclick={() => void copyRedirectUri()}>{m.settings.spotifyCopy}</Button>
-      </div>
-    </div>
-  </section>
+  </details>
 
   <section class="card">
     <h2>{m.settings.experimentalTitle}</h2>
@@ -249,6 +176,20 @@
 </div>
 
 <style>
+  .advanced > summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  .advanced[open] > summary {
+    margin-bottom: var(--space-3);
+  }
+
+  .advanced > summary:focus-visible {
+    outline: 2px solid var(--accent-icon);
+    outline-offset: 4px;
+  }
+
   .settings {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
@@ -325,16 +266,10 @@
     border-color: var(--accent);
   }
 
-  .btn-row,
-  .uri-row {
+  .btn-row {
     display: flex;
     gap: var(--space-2);
     align-items: center;
-  }
-
-  .uri-row input {
-    flex: 1;
-    min-width: 0;
   }
 
   .source-link {
