@@ -34,7 +34,7 @@ cuenta: la vista previa, la codificación y tus proyectos corren en tu dispositi
 
 ## Qué hace
 
-- Resalta la letra **sílaba por sílaba**, a partir de archivos TTML, Spicy Lyrics (con tu propia llave, opcional) o LRCLIB.
+- Resalta la letra **sílaba por sílaba**, a partir de archivos TTML, el acceso incluido a Spicy Lyrics o LRCLIB.
 - Trae cuatro **Corrientes** (estilos prediseñados) y te deja guardar, importar y exportar las tuyas como `.json`.
 - Sugiere rangos de versos para una duración objetivo con **Anzuelo**, según coros repetidos, menciones del título y, con audio, picos de voz.
 - Agrega **efectos semánticos por palabra** opcionales: palabras como «tiempo» o «amor» reaccionan a su significado (experimental, desactivado de inicio).
@@ -61,8 +61,9 @@ flowchart LR
 
 ## Privacidad
 
-Nada de lo que haces sale de tu dispositivo. Las únicas peticiones de red van a los servicios de letras y música que decidas usar
-(LRCLIB, Spicy Lyrics, Spotify), y no hay analíticas. La lista completa de qué se guarda y dónde está en la
+Nada de lo que haces sale de tu dispositivo. Las únicas peticiones de red van a los servicios de letras y metadatos musicales
+usados al buscar o abrir una canción (LRCLIB, Spicy Lyrics, Deezer vía un proxy sin estado y sin registros, iTunes Lookup y
+Spotify oEmbed público), y no hay analíticas. La lista completa de qué se guarda y dónde está en la
 [página de privacidad][live-privacidad] y en [docs/privacy-and-storage.md](docs/privacy-and-storage.md) (en inglés).
 
 ## Primeros pasos
@@ -76,7 +77,7 @@ npm install
 npm run dev
 ```
 
-El servidor de desarrollo escucha en `127.0.0.1:5173`, no en `localhost`, porque Spotify rechaza los Redirect URI con `localhost`.
+El servidor de desarrollo escucha en `127.0.0.1:5173` y redirige `/api/deezer` hacia `https://api.deezer.com`.
 
 | URL                          | Qué es                                          |
 | ---------------------------- | ----------------------------------------------- |
@@ -85,16 +86,39 @@ El servidor de desarrollo escucha en `127.0.0.1:5173`, no en `localhost`, porque
 
 Pulsa **Probar con la canción demo** en el inicio de la app para ver el Editor sin cuenta ni archivos.
 
-### Spotify (opcional)
+### Spicy Lyrics y Búsqueda: acceso sin credenciales
 
-Spotify solo se usa para buscar portadas y mostrar lo que suena. Cada persona usa su propia app, igual que en la versión de escritorio:
+Quien usa la web no necesita cuenta de Spicy, dashboard, GitHub, cuenta de Spotify ni configurar una clave. La búsqueda funciona
+de inmediato usando LRCLIB para las letras, normalización y agrupación de duplicados, y Deezer para portadas y nombres
+canónicos. También puedes pegar un link o URI de Spotify (resuelto sin credenciales vía oEmbed público), un enlace o ID de Apple
+Music, o un ISRC. Quien mantiene el sitio configura una clave publicable de Spicy Lyrics al compilar mediante
+`VITE_SPICY_LYRICS_PK`. Para desarrollo local, copia `.env.example` a `.env.local` y cambia `sl_pk_REPLACE_ME` por tu clave
+publicable. Nunca uses ni commitees una clave secreta en el repositorio ni en el navegador. Los archivos `.env` reales quedan
+ignorados por Git. Vite incrusta `VITE_SPICY_LYRICS_PK` en tiempo de compilación; cambiar una variable de ejecución no actualiza
+un build existente.
 
-1. Crea una app en el [panel de Spotify](https://developer.spotify.com/dashboard).
-2. Agrega `http://127.0.0.1:5173/app/` a sus Redirect URIs, con la diagonal final.
-3. Abre **Ajustes → Spotify** en la app, pega el Client ID y conecta.
+Checklist para quien publica el sitio (Cloudflare Workers con assets estáticos):
 
-Ajustes muestra el Redirect URI exacto de la página donde estás, con un botón para copiarlo. El mismo flujo sirve en producción con
-la dirección del sitio (mira [docs/deploy.md](docs/deploy.md), en inglés).
+1. Crea una aplicación en Spicy Lyrics y habilita el acceso cliente.
+2. Autoriza exactamente el origen de producción `https://zh3marea.thezillax.workers.dev` (solo orígenes exactos, nunca comodines,
+   sin ruta ni diagonal final).
+3. Solo para pruebas locales, autoriza tu origen de desarrollo (como `http://localhost:5173` o `http://127.0.0.1:5173`; por
+   defecto Vite escucha en `127.0.0.1:5173` y `preview:static` en `http://127.0.0.1:8787`).
+4. Configura `VITE_SPICY_LYRICS_PK` en Cloudflare Dashboard → **Workers & Pages → `zh3marea` → Settings → Build → Build
+   variables and secrets**, y vuelve a compilar y publicar.
+5. Las URLs de preview en Cloudflare Workers usan subdominios distintos por versión/rama y **no** funcionarán con la clave a
+   menos que agregues su origen exacto a la lista permitida. Nunca uses comodines.
+
+La clave propia opcional de Spicy está en **Ajustes → Avanzado** (al quitarla vuelve la del sitio). Si falta la clave, se
+rechaza o hay demasiadas solicitudes, la app avisa y usa LRCLIB. Las peticiones se deduplican y las respuestas de Spicy viven
+solo en memoria durante la sesión. Sus proyectos y respaldos descargados conservan referencia de canción, portada y edición,
+sin letras crudas; abrirlos de nuevo requiere conexión y usan un formato web distinto al de escritorio. Los créditos aparecen
+junto a las letras y en cada clip exportado que las muestre. No se ofrecen descargas de letras crudas. Tanto `npm run check` como
+`npm run build` fallan si aparece un prefijo de clave secreta en el repositorio o en el bundle generado.
+
+## Notas de lanzamiento
+
+- Removed the Spotify App ID requirement; search works out of the box with real covers. (Se quitó el requisito de Spotify App ID; la búsqueda funciona directo con portadas reales.)
 
 ## Scripts
 
@@ -151,7 +175,6 @@ Los imports solo apuntan hacia adentro (`shared` → `engine` → `render` → `
 
 1. `npx wrangler login` y luego `npm run deploy` para el primer deploy.
 2. Conecta el repositorio a Workers Builds para que cada push a `main` salga en vivo.
-3. Agrega el Redirect URI de producción (`https://<tu-sitio>/app/`) a tu app de Spotify.
 
 Los detalles, incluidos `VITE_SITE_URL`, rollbacks y dominios propios, están en [docs/deploy.md](docs/deploy.md) (en inglés).
 

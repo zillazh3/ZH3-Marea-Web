@@ -32,7 +32,7 @@ account: the preview, the encoding and your projects all run on your device.
 
 ## What it does
 
-- Highlights lyrics **syllable by syllable**, using TTML files, Spicy Lyrics (optional key) or LRCLIB.
+- Highlights lyrics **syllable by syllable**, using TTML files, built-in Spicy Lyrics access or LRCLIB.
 - Ships four **Corrientes** (style presets), and lets you save, import and export your own as `.json`.
 - Suggests verse ranges for a target duration with **Anzuelo**, scoring repeated choruses, title mentions and (with audio) vocal peaks.
 - Adds optional **semantic word effects**: words like "time" or "love" react to their meaning (experimental, off by default).
@@ -59,8 +59,9 @@ flowchart LR
 
 ## Privacy
 
-Nothing you make leaves your device. The only network requests go to the lyrics and music services you choose to use (LRCLIB,
-Spicy Lyrics, Spotify), and there is no analytics. The full list of what is stored, and where, is on the
+Nothing you make leaves your device. The only network requests go to the lyrics and music metadata services used when you search
+or open a song (LRCLIB, Spicy Lyrics, Deezer via a stateless no-logging edge proxy, iTunes Lookup, and public Spotify oEmbed),
+and there is no analytics. The full list of what is stored, and where, is on the
 [privacy page][live-privacy] and in [docs/privacy-and-storage.md](docs/privacy-and-storage.md).
 
 ## Getting started
@@ -74,7 +75,7 @@ npm install
 npm run dev
 ```
 
-The dev server binds `127.0.0.1:5173`, not `localhost`, because Spotify rejects `localhost` redirect URIs.
+The dev server binds `127.0.0.1:5173` and proxies `/api/deezer` to `https://api.deezer.com`.
 
 | URL                          | What                                    |
 | ---------------------------- | --------------------------------------- |
@@ -83,16 +84,38 @@ The dev server binds `127.0.0.1:5173`, not `localhost`, because Spotify rejects 
 
 Press **Try the demo song** on the app's home screen to see the Editor without any account or file.
 
-### Spotify (optional)
+### Spicy Lyrics & Search: zero-credential access
 
-Spotify is only used for cover-art search and now playing. Each person uses their own app, as in the desktop version:
+Web users do not need a Spicy account, dashboard, GitHub account, Spotify account, or API key. Search works out of the box
+using LRCLIB for lyrics, normalized grouping for duplicates, and Deezer for album covers and canonical artist/title metadata.
+Users can also paste a Spotify track URL/URI (resolved without credentials via public oEmbed), an Apple Music song link/ID, or
+an ISRC. The site owner supplies a public Spicy Lyrics client key at build time using `VITE_SPICY_LYRICS_PK`. Copy
+`.env.example` to `.env.local` for local development and replace `sl_pk_REPLACE_ME` with your publishable key. Never use or
+commit a secret key anywhere in the repository or browser code. Real `.env` files stay ignored by Git. Vite embeds
+`VITE_SPICY_LYRICS_PK` at build time; changing a runtime binding does not update an existing build.
 
-1. Create an app in the [Spotify dashboard](https://developer.spotify.com/dashboard).
-2. Add `http://127.0.0.1:5173/app/` to its Redirect URIs, trailing slash included.
-3. Open **Settings → Spotify** in the app, paste the Client ID and connect.
+Owner setup checklist (Cloudflare Workers with static assets):
 
-Settings shows the exact Redirect URI of the page you are on, with a copy button. The same flow works in production with that
-site's address (see [docs/deploy.md](docs/deploy.md)).
+1. Create a Spicy Lyrics application and enable client access.
+2. Add the exact production origin `https://zh3marea.thezillax.workers.dev` to its origin allowlist (exact origins only, never
+   wildcards, with no path or trailing slash).
+3. For local testing only, allow your dev origin (such as `http://localhost:5173` or `http://127.0.0.1:5173`; this repo's Vite
+   dev server binds `127.0.0.1:5173` by default, and `preview:static` uses `http://127.0.0.1:8787`).
+4. In Cloudflare Dashboard → **Workers & Pages → `zh3marea` → Settings → Build → Build variables and secrets**, set
+   `VITE_SPICY_LYRICS_PK`, then rebuild and redeploy.
+5. Cloudflare Workers preview URLs use different subdomains per preview/version and will **not** work with the key unless their
+   exact origin is added to the Spicy Lyrics allowlist. Never use wildcards.
+
+An optional Spicy key override lives under **Settings → Advanced** (removing it restores the site default). Missing/rejected
+keys and rate limits fall back to LRCLIB with a notice. Requests are deduplicated and Spicy responses stay in session memory
+only. Spicy projects and their downloaded backups keep a song reference, cover and editing settings, without raw lyrics;
+reopening requires network access. Reference backups are a web format, separate from desktop projects. Provider credits appear
+beside lyrics and in every exported lyric clip. Raw lyric downloads are not offered. Both `npm run check` and `npm run build`
+fail if a secret-key prefix appears in the repo or generated bundle.
+
+## Release notes
+
+- Removed the Spotify App ID requirement; search works out of the box with real covers.
 
 ## Scripts
 
@@ -149,7 +172,6 @@ Imports point inward only (`shared` → `engine` → `render` → `export` → `
 
 1. `npx wrangler login`, then `npm run deploy` for the first deploy.
 2. Connect the repository to Workers Builds so every push to `main` goes live.
-3. Add the production Redirect URI (`https://<your-site>/app/`) to your Spotify app.
 
 Details, including `VITE_SITE_URL`, rollbacks and custom domains, are in [docs/deploy.md](docs/deploy.md).
 

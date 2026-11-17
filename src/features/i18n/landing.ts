@@ -298,21 +298,21 @@ export const landingEsMX: LandingMessages = {
         ],
         items: [
           {
-            text: 'Tus proyectos (letras, estilo y portada), tus presets de Corrientes y el historial de exportaciones.',
+            text: 'Tus proyectos (estilo y portada; para Spicy, una referencia de canción sin letras), tus presets y el historial de exportaciones.',
           },
           { text: 'El audio que cargas y los videos que exportas.' },
           { text: 'Tus ajustes: tema, idioma y preferencias de exportación.' },
           {
-            text: 'Una copia de las letras que ya buscaste, por unos días, para no repetir la consulta.',
+            text: 'Una copia temporal de las letras de LRCLIB y portadas en caché (30 días para aciertos, 24 horas para búsquedas sin resultado). Las letras de Spicy solo viven en memoria durante la sesión.',
           },
           {
-            text: 'Si los configuras: tu llave de Spicy Lyrics y la conexión con Spotify (tu Client ID y un token de renovación).',
+            text: 'Si la configuras: tu clave opcional de Spicy Lyrics.',
           },
           { text: 'Una copia de la app para abrirla sin conexión.' },
         ],
         closing: [
           'Si borras los datos del sitio en tu navegador, todo esto desaparece. También puedes hacerlo desde Ajustes, con «Borrar todos mis datos».',
-          'Para respaldar un proyecto, usa «Descargar .marea.json» en Biblioteca. El archivo guarda letras, estilo y portada, pero no tu audio: conserva el original.',
+          'Para respaldar un proyecto, usa «Descargar .marea.json» en Biblioteca. Los de Spicy guardan referencia de canción, estilo y portada, sin letras; abrirlos requiere conexión. Los demás incluyen sus letras. El audio no se incluye: conserva el original.',
         ],
       },
       {
@@ -326,7 +326,7 @@ export const landingEsMX: LandingMessages = {
       {
         heading: 'Servicios externos',
         paragraphs: [
-          'Tu navegador contacta directamente a estos servicios, sin pasar por nosotros, y ellos ven tu dirección IP. Si no buscas letras ni conectas Spotify o Spicy Lyrics, la app no contacta a ningún tercero.',
+          'Tu navegador contacta directamente a estos servicios, sin pasar por nosotros, y ellos ven tu dirección IP. Spicy se usa al abrir canciones de Spotify y recuperar proyectos por referencia; no necesitas configurar una clave propia.',
         ],
         items: [
           {
@@ -334,18 +334,21 @@ export const landingEsMX: LandingMessages = {
             link: { label: 'Proyecto LRCLIB', href: 'https://github.com/tranxuanthang/lrclib' },
           },
           {
-            text: 'Spicy Lyrics (api.spicylyrics.org): letras sílaba por sílaba. Solo si guardas tu llave en Ajustes; recibe tu llave y el ID de la canción en Spotify.',
+            text: 'Spicy Lyrics (api.spicylyrics.org): letras sílaba por sílaba con la clave pública del sitio o tu clave opcional. Recibe esa clave y el ID de la canción en Spotify o Apple Music.',
             link: {
               label: 'Política de privacidad de Spicy Lyrics',
               href: 'https://spicylyrics.org/legal/privacy',
             },
           },
           {
-            text: 'Spotify (accounts.spotify.com, api.spotify.com, i.scdn.co): iniciar sesión, buscar canciones, ver qué escuchas y cargar portadas. Solo si lo conectas en Ajustes con tu propio Client ID.',
+            text: 'Deezer (api.deezer.com vía proxy sin estado en este sitio y cdn-images.dzcdn.net): búsqueda automática de portadas y metadatos canónicos por título y artista. El proxy no guarda ni registra consultas.',
             link: {
-              label: 'Política de privacidad de Spotify',
-              href: 'https://www.spotify.com/legal/privacy-policy/',
+              label: 'Política de privacidad de Deezer',
+              href: 'https://www.deezer.com/legal/personal-data',
             },
+          },
+          {
+            text: 'iTunes Lookup y Spotify oEmbed (itunes.apple.com, open.spotify.com/oembed): solo cuando pegas un enlace de Apple Music o Spotify, sin iniciar sesión ni credenciales.',
           },
         ],
         closing: [],
@@ -540,21 +543,21 @@ export const landingEn: LandingMessages = {
         ],
         items: [
           {
-            text: 'Your projects (lyrics, style and cover), your own Currents presets and your export history.',
+            text: 'Your projects (style and cover; Spicy projects keep a song reference without lyrics), your presets and export history.',
           },
           { text: 'The audio you load and the videos you export.' },
           { text: 'Your settings: theme, language and export preferences.' },
           {
-            text: 'A copy of the lyrics you already searched for, for a few days, so the lookup is not repeated.',
+            text: 'A temporary copy of LRCLIB lyrics and cached album covers (30 days for hits, 24 hours for misses). Spicy lyrics stay in session memory only.',
           },
           {
-            text: 'If you set them up: your Spicy Lyrics key and the Spotify connection (your Client ID and a refresh token).',
+            text: 'If you set it up: your optional Spicy Lyrics key.',
           },
           { text: 'A copy of the app so it opens offline.' },
         ],
         closing: [
           'If you clear this site’s data in your browser, all of it disappears. You can also do it from Settings with “Borrar todos mis datos” (delete all my data).',
-          'To back up a project, use “Descargar .marea.json” (download) in Library. The file keeps lyrics, style and cover, but not your audio: keep the original.',
+          'To back up a project, use “Descargar .marea.json” (download) in Library. Spicy projects keep a song reference, style and cover without lyrics; reopening needs a connection. Other projects include lyrics. Audio is not included: keep the original.',
         ],
       },
       {
@@ -568,7 +571,7 @@ export const landingEn: LandingMessages = {
       {
         heading: 'External services',
         paragraphs: [
-          'Your browser contacts these services directly, without going through us, and they see your IP address. If you do not search for lyrics or connect Spotify or Spicy Lyrics, the app contacts no third party.',
+          'Your browser contacts these services directly, without going through us, and they see your IP address. Spicy is used when opening Spotify songs and retrieving reference projects; you do not need to configure your own key.',
         ],
         items: [
           {
@@ -576,18 +579,21 @@ export const landingEn: LandingMessages = {
             link: { label: 'LRCLIB project', href: 'https://github.com/tranxuanthang/lrclib' },
           },
           {
-            text: 'Spicy Lyrics (api.spicylyrics.org): syllable-synced lyrics. Only if you save your key in Settings; it receives your key and the Spotify track ID.',
+            text: 'Spicy Lyrics (api.spicylyrics.org): syllable-synced lyrics using the site public key or your optional override. It receives that key and the Spotify or Apple Music track ID.',
             link: {
               label: 'Spicy Lyrics privacy policy',
               href: 'https://spicylyrics.org/legal/privacy',
             },
           },
           {
-            text: 'Spotify (accounts.spotify.com, api.spotify.com, i.scdn.co): sign-in, track search, what you are playing and album covers. Only if you connect it in Settings with your own Client ID.',
+            text: 'Deezer (api.deezer.com via a stateless proxy on this site and cdn-images.dzcdn.net): automatic album cover art and canonical metadata by title and artist. The proxy never logs or stores queries.',
             link: {
-              label: 'Spotify privacy policy',
-              href: 'https://www.spotify.com/legal/privacy-policy/',
+              label: 'Deezer privacy policy',
+              href: 'https://www.deezer.com/legal/personal-data',
             },
+          },
+          {
+            text: 'iTunes Lookup and Spotify oEmbed (itunes.apple.com, open.spotify.com/oembed): only when you paste an Apple Music or Spotify link, without sign-in or credentials.',
           },
         ],
         closing: [],

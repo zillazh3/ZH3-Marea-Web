@@ -1,7 +1,8 @@
 # Deploy
 
-ZH3 Marea is a 100% static site on **Cloudflare Workers with static assets**: `wrangler.jsonc` points at `./dist`, there is no
-Worker script (`main`) and no SPA fallback. Headers come from `public/_headers`, copied to `dist/` by the build.
+ZH3 Marea runs on **Cloudflare Workers with static assets**: `wrangler.jsonc` serves `./dist` and routes `/api/deezer/*`
+through a tiny stateless Worker (`src/worker.ts`) for edge-cached Deezer cover/metadata enrichment without logging queries.
+Security headers come from `public/_headers`, copied to `dist/` by the build.
 
 Requirements: Node 22.12 or newer (`engines` in `package.json`), `npm ci`.
 
@@ -32,22 +33,9 @@ Optional, same way: `VITE_SOURCE_URL` (the "Código fuente" link; default `https
 5. Open `https://zh3marea.<subdomain>.workers.dev/`. A new `workers.dev` address can answer 523 for about a minute.
 6. Check it: `npm run smoke -- https://zh3marea.<subdomain>.workers.dev` (pages, `/app` redirect, 404 page, security headers).
 
-To try the production build locally, with the real `_headers`: `npm run preview:static` serves it at `http://127.0.0.1:8787/`.
+To try the production build locally, with the real `_headers` and Deezer Worker route: `npm run preview:static` serves it at `http://127.0.0.1:8787/`.
 
-## 2. Spotify Redirect URIs
-
-In the [Spotify dashboard](https://developer.spotify.com/dashboard) open your app → Settings → Redirect URIs and add each address
-exactly (trailing slash included; Spotify rejects `localhost`, use the loopback IP):
-
-| Where                         | Redirect URI                                    |
-| ----------------------------- | ----------------------------------------------- |
-| Production                    | `https://zh3marea.<subdomain>.workers.dev/app/` |
-| Local dev (`npm run dev`)     | `http://127.0.0.1:5173/app/`                    |
-| Local static (`preview:static`) | `http://127.0.0.1:8787/app/`                  |
-
-Ajustes → Spotify shows the live Redirect URI of the page you are on, with a copy button.
-
-## 3. Auto-deploy with Workers Builds
+## 2. Auto-deploy with Workers Builds
 
 Dashboard → Workers & Pages → `zh3marea` → Settings → Builds → Connect to GitHub, then:
 
@@ -57,20 +45,20 @@ Dashboard → Workers & Pages → `zh3marea` → Settings → Builds → Connect
 | Production branch        | `main`                                                                   |
 | Build command            | `npm run build`                                                          |
 | Deploy command           | `npx wrangler deploy`                                                    |
-| Build variables          | `VITE_SITE_URL` (and `VITE_SOURCE_URL` if the repo moves)                |
+| Build variables          | `VITE_SITE_URL`, `VITE_SPICY_LYRICS_PK` (and `VITE_SOURCE_URL` if the repo moves) |
 | Preview branches         | Settings → Builds → "Builds for Preview branches" on; Preview command: default `npx wrangler preview`, or `npx wrangler versions upload` for a version URL |
 
 Every push to `main` builds and goes live. Other branches never touch production. The build image's default Node (24) satisfies
 `engines`; to pin another, add `NODE_VERSION` as a build variable. The checks (`npm run check`, tests, Playwright, Lighthouse) run
 in GitHub Actions (`.github/workflows/ci.yml`), not in Workers Builds.
 
-## 4. Roll back
+## 3. Roll back
 
 Dashboard → Workers & Pages → `zh3marea` → Deployments → the `⋯` of the version you want → **Rollback**. It becomes the active
 deployment at once. From a terminal: `npx wrangler rollback` (previous version) or `npx wrangler rollback <VERSION_ID>`.
 A rollback changes only the site files; browsers get the old version through the service worker's normal update.
 
-## 5. Add a custom domain later
+## 4. Add a custom domain later
 
 No code changes. The domain must be a zone in your Cloudflare account.
 
@@ -78,7 +66,6 @@ No code changes. The domain must be a zone in your Cloudflare account.
    `marea.example.com`. Cloudflare creates the DNS record and certificate.
 2. Set `VITE_SITE_URL=https://marea.example.com` (`.env.production` and the Workers Builds variable) and deploy again, so
    canonical links and the sitemap use it.
-3. Add `https://marea.example.com/app/` to the Spotify Redirect URIs.
 
 The old `workers.dev` address keeps working unless you turn it off in the same Settings page.
 

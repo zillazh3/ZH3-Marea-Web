@@ -24,8 +24,9 @@ the same license and keep these credits.
 
 ## Services
 
-Lyrics come from [LRCLIB](https://lrclib.net) and [Spicy Lyrics](https://spicylyrics.org). Each lyric shows its credit. Track
-metadata optionally comes from the Spotify Web API with your own Client ID.
+Lyrics come from [LRCLIB](https://lrclib.net) and [Spicy Lyrics](https://spicylyrics.org). Each lyric shows its credit. Album
+covers and canonical track metadata come from [Deezer](https://www.deezer.com), [iTunes Search](https://itunes.apple.com) (for
+Apple Music links/IDs), and [Spotify oEmbed](https://open.spotify.com) (for pasted Spotify links/URIs, with no credentials).
 
 ## Trademarks
 
