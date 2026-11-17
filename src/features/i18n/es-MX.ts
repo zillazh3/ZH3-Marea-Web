@@ -1,5 +1,12 @@
 /** Source of truth for UI copy: every other locale must satisfy the shape of this object. */
 export const esMX = {
+  common: { retry: 'Reintentar' },
+  attribution: {
+    providedBy: 'Letras de',
+    uploadedBy: 'Subidas por',
+    madeBy: 'Hechas por',
+    writtenBy: 'Escrita por',
+  },
   app: {
     name: 'ZH3 Marea',
     documentTitle: (section: string) => `${section} – ZH3 Marea`,
@@ -11,7 +18,6 @@ export const esMX = {
     library: 'Biblioteca',
     exports: 'Exportaciones',
     settings: 'Ajustes',
-    spotify: 'Spotify',
     label: 'Principal',
   },
   shell: {
@@ -23,16 +29,12 @@ export const esMX = {
     switchToDark: 'Cambiar a tema oscuro',
     openPalette: 'Buscar o ir a…',
     paletteShortcut: 'Ctrl K',
-    spotifyConnected: 'Spotify conectado',
-    spotifyDisconnected: 'Spotify sin conectar',
     queueCount: (pending: number) =>
       pending === 1 ? '1 trabajo en cola' : `${String(pending)} trabajos en cola`,
     notifications: 'Notificaciones',
   },
   player: {
     nothingPlaying: 'Nada sonando',
-    playOnSpotify: 'Pon algo en Spotify',
-    connectSpotify: 'Conecta Spotify',
     nowPlaying: 'Sonando ahora',
     previous: 'Anterior',
     next: 'Siguiente',
@@ -63,33 +65,41 @@ export const esMX = {
     recents: 'Proyectos recientes',
     recentsEmpty: 'Aquí aparecerán tus proyectos en cuanto abras una letra.',
     openProjectAria: (title: string) => `Abrir ${title}`,
-    spotifyNowTitle: 'Sonando en Spotify',
-    spotifyIdle: 'No hay ninguna canción sonando en Spotify ahora mismo.',
-    spotifyOpenInEditor: 'Abrir en Editor',
-    spotifyRefresh: 'Actualizar',
-    spotifyPlaying: 'Reproduciendo',
-    spotifyPaused: 'En pausa',
   },
   search: {
     subtitle: 'Verás qué letra hay disponible antes de abrirla',
-    subtitleSpotify: 'Conectado a Spotify: resultados con portada e ID de canción',
     label: 'Buscar canción',
-    placeholder: 'Busca una canción por título o artista',
-    prompt: 'Escribe un título o un artista para ver qué letra hay disponible.',
+    placeholder: 'Busca por título/artista o pega un link de Spotify, Apple Music o ISRC',
+    prompt:
+      'Escribe un título o artista, o pega un enlace/URI de Spotify, enlace de Apple Music o un ISRC para buscar la letra.',
     searching: 'Buscando…',
     emptyTitle: 'No encontré resultados',
     emptyHint: 'Prueba con otro título o agrega el nombre del artista.',
     kind: {
       syllable: 'Letra por sílaba',
       line: 'Letra por línea',
+      static: 'Letra estática (sin tiempos)',
       none: 'Sin letra sincronizada',
     },
-    spotifyBadge: 'Spotify',
+    directKind: {
+      spotify: 'Pista de Spotify',
+      isrc: 'ISRC',
+      apple_music: 'Apple Music',
+    },
+    directTitle: (label: string, id: string) => `${label} · ${id}`,
+    directNoLyrics:
+      'No encontré letra para ese enlace o código. Prueba buscar por título y artista en LRCLIB.',
+    directFallbackHint:
+      'Spicy Lyrics no pudo responder. Busca por título y artista para usar LRCLIB.',
     createClip: 'Crear clip',
+    moreVersions: (count: number) => (count === 1 ? '+1 versión' : `+${String(count)} versiones`),
+    toggleVersionsAria: (count: number, expanded: boolean) =>
+      expanded
+        ? `Ocultar ${String(count)} ${count === 1 ? 'versión' : 'versiones'}`
+        : `Mostrar ${String(count)} ${count === 1 ? 'versión más' : 'versiones más'}`,
     noSyncedLyrics: 'Esta canción no tiene letra sincronizada',
     fetching: 'Buscando la letra…',
     lyricsNotFound: 'No encontré letra sincronizada para esa canción.',
-    spotifyFallback: 'No pude consultar Spotify; te muestro resultados de LRCLIB.',
   },
   library: {
     filterLabel: 'Filtrar biblioteca',
@@ -130,6 +140,9 @@ export const esMX = {
     resetLook: 'Reiniciar por defecto',
     resetDone: 'Ajustes restablecidos',
     undo: 'Deshacer',
+    lineFallbackNote: 'Sincronización por línea: los efectos por palabra están desactivados.',
+    staticFallbackNote:
+      'Letra estática sin tiempos: renderizado estático y sin efectos por palabra.',
     tabs: {
       style: 'Estilo',
       background: 'Fondo',
@@ -192,6 +205,10 @@ export const esMX = {
       fxIntensity: 'Intensidad FX',
       fxAdaptBg: 'Adaptar color de efectos al fondo',
       fxDebug: 'Depurar efectos por palabra',
+      wordfxDisabledLine:
+        'Efectos por palabra desactivados: esta letra está sincronizada por línea.',
+      wordfxDisabledStatic:
+        'Efectos por palabra desactivados: esta letra es estática (sin tiempos).',
     },
     hooks: {
       targetLabel: 'Duración objetivo',
@@ -346,7 +363,9 @@ export const esMX = {
     menuCollapsed: 'Menú contraído',
     menuCollapsedHint: 'También con Ctrl+B',
     spicyTitle: 'Spicy Lyrics',
-    spicyIntro: 'Opcional: suma letra por sílaba para más canciones.',
+    advanced: 'Avanzado',
+    spicyIntro:
+      'La web ya incluye acceso a Spicy Lyrics. Solo cambia esta clave si quieres usar la tuya.',
     spicyKey: 'Clave de acceso',
     spicyHint: (origin: string) =>
       `Se guarda sin cifrar en este navegador. Al crearla en Spicy Lyrics, permite este sitio: ${origin}`,
@@ -354,28 +373,12 @@ export const esMX = {
     spicyTesting: 'Probando…',
     spicyWorks: 'La clave funciona',
     spicySaved: 'Clave guardada',
-    spicyRemoved: 'Clave borrada',
+    spicyNotSaved: 'Tu clave funciona en esta visita, pero el navegador no permitió guardarla.',
+    spicyRemoved: 'Se quitó tu clave; se usará la predeterminada del sitio',
     experimentalTitle: 'Funciones experimentales',
     wordfxLabel: 'Efectos semánticos por palabra',
     wordfxHint:
       'Palabras sueltas de la letra reaccionan a su significado y emoción (tiempo, pérdida, amor…), solo dentro de la palabra. Se ve en la vista previa y al exportar.',
-    spotifyTitle: 'Spotify',
-    spotifyIntro:
-      'Opcional: conecta tu cuenta con tu propio Client ID para buscar con portada y ver qué está sonando en Inicio.',
-    spotifyClientId: 'Client ID',
-    spotifyClientIdPlaceholder: 'Client ID de tu app en developer.spotify.com',
-    spotifyRedirectUri: 'Redirect URI (regístralo en tu app de Spotify)',
-    spotifyCopy: 'Copiar',
-    spotifyCopied: 'Redirect URI copiado.',
-    spotifyConnect: 'Conectar',
-    spotifyConnecting: 'Conectando…',
-    spotifyDisconnect: 'Desconectar',
-    spotifyStatusConnected: 'Conectado a Spotify',
-    spotifyStatusDisconnected: 'Sin conectar',
-    spotifyConnectedToast: 'Spotify conectado.',
-    spotifyDisconnectedToast: 'Spotify desconectado.',
-    spotifyCallbackWorking: 'Completando conexión con Spotify…',
-    spotifyCallbackBack: 'Volver a Ajustes',
     aboutTitle: 'Acerca de',
     sourceCode: 'Código fuente',
     sourceCodeHint: 'Licencia GNU AGPL-3.0. Sin servidor propio ni cuentas de ZH3 Marea.',
@@ -393,7 +396,7 @@ export const esMX = {
       'Tus presets de Corrientes.',
       'El historial de exportaciones y los videos que sigan guardados aquí.',
       'Tus ajustes: tema, idioma y preferencias de exportación.',
-      'Tu llave de Spicy Lyrics y la conexión con Spotify, con tu Client ID.',
+      'Tu llave opcional de Spicy Lyrics.',
       'Las letras guardadas y la copia para usar la app sin conexión.',
     ],
     wipeBackupHint:
@@ -406,6 +409,13 @@ export const esMX = {
       'No pude borrar todo. Inténtalo de nuevo o borra los datos del sitio desde la configuración de tu navegador.',
   },
   toast: {
+    referenceUnavailable:
+      'No pude recuperar las letras. Tu proyecto sigue guardado; puedes reintentar.',
+    referenceSelectionReset:
+      'Las letras cambiaron. Revisa la selección de versos antes de exportar.',
+    referenceFallback: 'Spicy Lyrics no está disponible; abrí las letras de LRCLIB.',
+    spicyUnavailable: 'Spicy Lyrics no está disponible. Buscaré las letras en LRCLIB.',
+    spicyLimited: 'Demasiadas solicitudes a Spicy Lyrics. Intenta en un momento; usaré LRCLIB.',
     opened: (title: string) => `Abrí «${title}» en el Editor`,
     notSaved:
       'No pude guardar en este navegador (¿modo privado o sin espacio?). El proyecto sigue abierto, pero no quedará en la Biblioteca.',
@@ -428,6 +438,7 @@ export const esMX = {
       lyricsfileVersion: 'Ese archivo de letra es de una versión que no conozco.',
     },
     project: {
+      referenceTrackMissing: 'Selecciona de nuevo la canción en Buscar para recuperar sus letras.',
       invalidJson: 'Ese archivo no es un JSON válido.',
       notObject: 'Un campo del proyecto debería ser un objeto.',
       notList: 'Un campo del proyecto debería ser una lista.',
@@ -443,24 +454,16 @@ export const esMX = {
       tooLarge: 'Ese archivo de proyecto es demasiado grande.',
     },
     provider: {
+      spicyKeyInvalid: () => 'Usa una clave publicable de Spicy Lyrics que empiece con sl_pk_.',
+      spicySecretKey: () =>
+        'Las claves secretas nunca deben usarse en un navegador. Usa una clave publicable.',
       busy: (service: string) => `${service} está ocupado. Intenta de nuevo en un momento.`,
       noResponse: (service: string) => `No pude contactar a ${service}. Revisa tu conexión.`,
       wait: (service: string, seconds: number) =>
         `${service} pide esperar ${String(seconds)} s antes de otra consulta.`,
-      spicyKeyMissing: () => 'Escribe tu clave de Spicy Lyrics en Ajustes.',
+      spicyKeyMissing: () => 'Spicy Lyrics no está configurado en este sitio. Usaré LRCLIB.',
       spicyKeyRejected: () =>
         'Spicy Lyrics no aceptó la clave. Revisa que sea correcta y que permita este sitio.',
-      spotifyClientMissing: () => 'Pega primero tu Client ID de Spotify en Ajustes.',
-      spotifyInvalidClient: () =>
-        'Spotify no reconoce ese Client ID. Revísalo en tu panel de Spotify for Developers.',
-      spotifyRejected: () =>
-        'Spotify rechazó el acceso. Vuelve a conectar la cuenta desde Ajustes.',
-      spotifyNotConnected: () => 'Spotify no está conectado. Conéctalo en Ajustes.',
-      spotifyStateMismatch: () =>
-        'La respuesta de Spotify no coincide con esta solicitud. Intenta conectar de nuevo.',
-      spotifyDenied: () =>
-        'Spotify no autorizó la conexión. Intenta de nuevo y acepta los permisos.',
-      spotifyCoverFailed: () => 'No pude descargar la portada desde Spotify.',
     },
     preset: {
       tooLarge: 'El archivo pesa más de 256 KB: no parece una Corriente.',

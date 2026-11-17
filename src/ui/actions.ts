@@ -1,22 +1,37 @@
 import { demoLyrics } from '@/features/lyrics/demo';
 import { LyricsError } from '@/features/lyrics/errors';
+import type { Lyrics } from '@/features/lyrics/model';
 import { MAX_TTML_CHARS, parseTtml } from '@/features/lyrics/ttml';
 import { ProjectError } from '@/features/projects/errors';
-import { parseProjectText, serializeProject } from '@/features/projects/file';
+import { parseStoredProjectText, serializeProject } from '@/features/projects/file';
 import { newProject, type ClipProject } from '@/features/projects/project';
+import {
+  hydrateReference,
+  isReferenceProject,
+  isSpicyLyrics,
+  type StoredProject,
+} from '@/features/projects/reference';
 import { trackToLyrics, type LrclibTrack } from '@/features/providers/lrclib';
-import type { SpotifyTrack } from '@/features/providers/spotify';
+import { spicyResolvedIds } from '@/features/providers/spicy';
+import type { ParsedTrackIdentifier } from '@/features/providers/trackId';
+import {
+  enrichMissingTrackCover,
+  fetchCoverBytes,
+  fetchTrackMetadata,
+  type TrackMetadata,
+} from '@/features/providers/trackMeta';
 import { requestPersistence } from '@/features/storage/opfs';
 import { projectStore } from '@/features/storage/projects';
+import { cleanArtist, cleanTitle } from '@/shared/trackNormalize';
 import { describeError } from './errors';
 import { downloadText, pickFile, readText } from './files';
 import { backup } from './state/backup.svelte';
 import { i18n } from './i18n.svelte';
 import { router } from './router/router.svelte';
-import { lyricsChain } from './services';
+import { coverProvider, lyricsChain } from './services';
+import { coverEnricher } from './state/coverEnricher.svelte';
 import { library } from './state/library.svelte';
 import { session } from './state/session.svelte';
-import { spotifyStatus } from './state/spotify.svelte';
 import { notifications } from './state/toasts.svelte';
 
 /** A project is a few MB with a cover; this refuses a file before it is read into memory. */
@@ -34,8 +49,7 @@ async function attempt(work: () => Promise<void>): Promise<void> {
   }
 }
 
-/** Puts `project` in the library (when the browser lets us), makes it the open one and goes to the editor. */
-async function openProject(project: ClipProject): Promise<void> {
+async function saveProject(project: StoredProject): Promise<string | null> {
   let id: string | null = null;
   try {
     const firstProject = library.items.length === 0;
@@ -46,6 +60,52 @@ async function openProject(project: ClipProject): Promise<void> {
     console.error(error);
     notifications.show(i18n.m.toast.notSaved, 'error');
   }
+  return id;
+}
+
+/** Reference hydration belongs to the UI; persistence and backup never need network access. */
+async function openStored(project: StoredProject, id: string | null): Promise<void> {
+  if (isReferenceProject(project)) {
+    if (!project.reference.trackId.trim()) throw new ProjectError('referenceTrackMissing');
+    let lyrics: ClipProject['lyrics'] | null;
+    try {
+      lyrics = await lyricsChain.fetch({
+        title: project.title,
+        artist: project.artist,
+        trackId: project.reference.trackId,
+        spotifyId: project.reference.trackId,
+        ...(project.track
+          ? { durationMs: project.track.durationMs, album: project.track.album }
+          : {}),
+      });
+    } catch {
+      lyrics = null;
+    }
+    if (!lyrics || lyrics.lines.length === 0) {
+      notifications.show(i18n.m.toast.referenceUnavailable, 'error', {
+        persistent: true,
+        action: {
+          label: i18n.m.common.retry,
+          onClick: () => {
+            void (id ? openSaved(id) : attempt(() => openStored(project, id)));
+          },
+        },
+      });
+      return;
+    }
+    if (!isSpicyLyrics(lyrics)) notifications.show(i18n.m.toast.referenceFallback);
+    const hydrated = hydrateReference(project, lyrics);
+    if (hydrated.selectionReset) notifications.show(i18n.m.toast.referenceSelectionReset);
+    session.open(hydrated.project, id);
+  } else {
+    session.open(project, id);
+  }
+  router.navigate('editor');
+}
+
+/** Puts `project` in the library (when the browser lets us), makes it the open one and goes to the editor. */
+async function openProject(project: ClipProject): Promise<void> {
+  const id = await saveProject(project);
   session.open(project, id);
   router.navigate('editor');
   notifications.show(i18n.m.toast.opened(project.title || i18n.m.editor.untitled), 'ok');
@@ -82,7 +142,9 @@ export function openProjectFile(): Promise<void> {
     const file = await pickFile('.json,application/json');
     if (!file) return;
     if (file.size > MAX_PROJECT_BYTES) throw new ProjectError('tooLarge');
-    await openProject(parseProjectText(await readText(file)));
+    const project = parseStoredProjectText(await readText(file));
+    if (isReferenceProject(project)) await openStored(project, await saveProject(project));
+    else await openProject(project);
   });
 }
 
@@ -94,8 +156,7 @@ export function openSaved(id: string): Promise<void> {
       await library.refresh(); // it was removed elsewhere (another tab)
       return;
     }
-    session.open(project, id);
-    router.navigate('editor');
+    await openStored(project, id);
   });
 }
 
@@ -121,58 +182,118 @@ async function rasterBytesToPngBase64(bytes: Uint8Array): Promise<string> {
   }
 }
 
-export function createFromSpotifyTrack(track: SpotifyTrack): Promise<void> {
+export function createFromTrack(track: LrclibTrack): Promise<void> {
   return attempt(async () => {
-    const [lyrics, coverPngB64] = await Promise.all([
-      lyricsChain.fetch({
-        title: track.title,
-        artist: track.artist,
-        durationMs: track.durationMs,
-        spotifyId: track.id,
+    const cleanedTitle = cleanTitle(track.trackName, track.artistName);
+    const cleanedArtist = cleanArtist(track.artistName);
+    const [lyrics, enriched] = await Promise.all([
+      trackToLyrics(track),
+      coverEnricher.resolveForClip({
+        title: cleanedTitle,
+        artist: cleanedArtist,
+        ...(track.duration > 0 ? { durationSec: Math.round(track.duration) } : {}),
       }),
-      track.coverUrl
-        ? spotifyStatus
-            .fetchCoverBytes(track.coverUrl)
-            .then(rasterBytesToPngBase64)
-            .catch(() => '')
-        : Promise.resolve(''),
     ]);
     if (!lyrics) {
       notifications.show(i18n.m.search.lyricsNotFound);
       return;
     }
+    const coverUrl =
+      enriched?.coverXl ??
+      enriched?.coverBig ??
+      enriched?.coverMedium ??
+      enriched?.coverSmall ??
+      null;
+    const coverPngB64 = coverUrl
+      ? await fetchCoverBytes(coverUrl).then((bytes) =>
+          bytes ? rasterBytesToPngBase64(bytes).catch(() => '') : '',
+        )
+      : '';
+    const title = cleanedTitle || track.trackName;
+    const artist = enriched?.artist ?? cleanedArtist;
+    const durationMs =
+      track.duration > 0 ? Math.round(track.duration * 1000) : (enriched?.durationSec ?? 0) * 1000;
     await openProject(
       newProject({
-        title: track.title,
-        artist: track.artist,
-        track: {
-          id: track.id,
-          title: track.title,
-          artists: [...track.artists],
-          album: track.album,
-          durationMs: track.durationMs,
-          coverUrl: track.coverUrl,
-          uri: track.uri,
-        },
+        title,
+        artist,
+        ...(enriched
+          ? {
+              track: {
+                id: enriched.trackId,
+                title,
+                artists: artist ? [artist] : [],
+                album: enriched.album || track.albumName,
+                durationMs,
+                coverUrl,
+                uri: '',
+              },
+            }
+          : {}),
         coverPngB64,
-        lyrics,
+        lyrics: { ...lyrics, source: 'lrclib', credit: 'LRCLIB' },
       }),
     );
   });
 }
 
-export function createFromTrack(track: LrclibTrack): Promise<void> {
+export function createFromIdentifier(
+  identifier: ParsedTrackIdentifier,
+  prefetched?: Lyrics | null,
+  prefetchedMeta?: TrackMetadata | null,
+): Promise<void> {
   return attempt(async () => {
-    const lyrics = await trackToLyrics(track);
+    const lyrics =
+      prefetched ??
+      (await lyricsChain.fetch({
+        title: '',
+        artist: '',
+        trackId: identifier.id,
+        ...(identifier.kind === 'spotify' ? { spotifyId: identifier.id } : {}),
+      }));
     if (!lyrics) {
-      notifications.show(i18n.m.search.lyricsNotFound);
+      notifications.show(i18n.m.search.directNoLyrics);
       return;
     }
+    const resolvedIds = spicyResolvedIds(lyrics);
+    const baseMeta =
+      prefetchedMeta ??
+      (await fetchTrackMetadata({
+        identifier,
+        lyrics,
+        ...(resolvedIds ? { resolvedIds } : {}),
+      }));
+    const meta = await enrichMissingTrackCover(baseMeta, coverProvider);
+    const coverPngB64 = meta?.coverUrl
+      ? await fetchCoverBytes(meta.coverUrl).then((bytes) =>
+          bytes ? rasterBytesToPngBase64(bytes).catch(() => '') : '',
+        )
+      : '';
+    const label = i18n.m.search.directKind[identifier.kind];
+    const artist = cleanArtist(meta?.artist ?? '');
+    const title = meta?.title
+      ? cleanTitle(meta.title, artist)
+      : i18n.m.search.directTitle(label, identifier.id);
+    const spotifyId = resolvedIds?.spotify ?? (identifier.kind === 'spotify' ? identifier.id : '');
     await openProject(
       newProject({
-        title: track.trackName,
-        artist: track.artistName,
-        lyrics: { ...lyrics, source: 'lrclib', credit: 'LRCLIB' },
+        title,
+        artist,
+        ...(spotifyId || meta
+          ? {
+              track: {
+                id: spotifyId || identifier.id,
+                title,
+                artists: artist ? [artist] : [],
+                album: meta?.album ?? '',
+                durationMs: meta?.durationMs ?? 0,
+                coverUrl: meta?.coverUrl ?? null,
+                uri: spotifyId ? `spotify:track:${spotifyId}` : '',
+              },
+            }
+          : {}),
+        coverPngB64,
+        lyrics,
       }),
     );
   });

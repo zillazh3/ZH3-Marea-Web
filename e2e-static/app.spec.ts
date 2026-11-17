@@ -1,11 +1,6 @@
 import { expect, fulfillJson, test } from './guard';
 import type { Page } from '@playwright/test';
 
-const ORIGIN = 'http://127.0.0.1:8787';
-const TINY_COVER_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVQI12P4z8DwHwcAAf8A/Q1y4T8AAAAASUVORK5CYII=',
-  'base64',
-);
 const LRCLIB_TRACK = {
   id: 77,
   trackName: 'Brisa Nocturna',
@@ -45,6 +40,7 @@ async function mockServices(page: Page): Promise<void> {
       : fulfillJson(route, LRCLIB_TRACK),
   );
   await page.route('https://api.spicylyrics.org/**', (route) => fulfillJson(route, {}));
+  await page.route('**/api/deezer/search*', (route) => fulfillJson(route, { data: [] }));
 }
 
 async function openDemoInEditor(page: Page): Promise<void> {
@@ -83,6 +79,7 @@ test.describe('the app under its policy', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Inicio' })).toBeVisible();
 
     await page.getByRole('link', { name: 'Ajustes' }).click();
+    await page.getByText('Avanzado', { exact: true }).click();
     await page.getByLabel('Clave de acceso').fill('sl_pk_prueba');
     await page.getByRole('button', { name: 'Probar clave' }).click();
     await expect(page.getByText('La clave funciona')).toBeVisible();
@@ -111,114 +108,6 @@ test.describe('the app under its policy', () => {
     ).setFiles({ name: 'silencio.wav', mimeType: 'audio/wav', buffer: silentWav() });
     await expect(page.getByText(/silencio\.wav/)).toBeVisible({ timeout: 20_000 });
     await expect(page.getByLabel('Forma de onda del audio')).toBeVisible();
-  });
-
-  test('connects a mocked Spotify: login callback, now playing, covers and cover download', async ({
-    page,
-  }) => {
-    await mockServices(page);
-    await page.route('https://accounts.spotify.com/api/token', (route) =>
-      fulfillJson(route, {
-        access_token: 'mock-access',
-        refresh_token: 'mock-refresh',
-        expires_in: 3600,
-      }),
-    );
-    const track = {
-      id: 'spTrack001',
-      name: 'Luz de Marea',
-      artists: [{ name: 'Artista Demo' }],
-      album: {
-        name: 'Album Demo',
-        images: [{ url: 'https://i.scdn.co/image/demo-cover', width: 640 }],
-      },
-      duration_ms: 185000,
-      uri: 'spotify:track:spTrack001',
-    };
-    await page.route('https://api.spotify.com/v1/me/player/currently-playing', (route) =>
-      fulfillJson(route, {
-        is_playing: true,
-        progress_ms: 12000,
-        timestamp: 1_700_000_000_000,
-        item: { type: 'track', ...track },
-      }),
-    );
-    await page.route('https://api.spotify.com/v1/search*', (route) =>
-      fulfillJson(route, {
-        tracks: { items: [{ ...track, id: 'spTrack002', name: 'Brisa Nocturna' }] },
-      }),
-    );
-    await page.route('https://i.scdn.co/**', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'image/png',
-        headers: { 'access-control-allow-origin': '*' },
-        body: TINY_COVER_PNG,
-      }),
-    );
-
-    await page.goto('/app/#settings');
-    await expect(page.locator('#spotify-redirect-uri')).toHaveValue(`${ORIGIN}/app/`);
-    await page.locator('#spotify-client-id').fill('demo-client-id');
-    await page.locator('#spotify-client-id').dispatchEvent('change');
-    await page.evaluate((origin) => {
-      sessionStorage.setItem(
-        'zh3marea.spotify.pkce',
-        JSON.stringify({
-          verifier: 'v',
-          state: 'state-xyz',
-          redirectUri: `${origin}/app/`,
-          returnRoute: 'settings',
-        }),
-      );
-    }, ORIGIN);
-
-    await page.goto('/app/?code=auth-ok&state=state-xyz');
-    await expect(page).toHaveURL(/\/app\/#settings$/);
-    await expect(page.getByText('Conectado a Spotify').first()).toBeVisible();
-
-    await page.getByRole('link', { name: 'Inicio' }).click();
-    await expect(page.getByRole('region', { name: 'Sonando en Spotify' })).toBeVisible();
-    await expect(
-      page.locator('img[src="https://i.scdn.co/image/demo-cover"]').first(),
-    ).toBeVisible();
-
-    await page.getByRole('link', { name: 'Buscar' }).click();
-    await page.getByRole('searchbox', { name: 'Buscar canción' }).fill('brisa');
-    await expect(page.getByText('Brisa Nocturna')).toBeVisible();
-    await page.getByRole('button', { name: 'Crear clip' }).first().click();
-    await expect(page).toHaveURL(/\/app\/#editor$/);
-
-    // Only the refresh token is stored; the access token never reaches disk.
-    const stored = await page.evaluate(async () => {
-      const request = indexedDB.open('zh3marea');
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        request.onsuccess = () => {
-          resolve(request.result);
-        };
-        request.onerror = () => {
-          reject(new Error('open failed'));
-        };
-      });
-      const read = (key: string) =>
-        new Promise<unknown>((resolve) => {
-          const get = db.transaction('secrets').objectStore('secrets').get(key);
-          get.onsuccess = () => {
-            resolve(get.result);
-          };
-        });
-      const result = {
-        refresh: await read('spotifyRefreshToken'),
-        legacy: await read('spotifyToken'),
-      };
-      db.close();
-      return result;
-    });
-    expect(stored).toEqual({ refresh: 'mock-refresh', legacy: undefined });
-
-    await page.getByRole('link', { name: 'Ajustes' }).click();
-    await page.getByRole('button', { name: 'Desconectar', exact: true }).click();
-    await expect(page.getByText('Sin conectar').first()).toBeVisible();
   });
 
   test('exports a clip through the interface and downloads the MP4', async ({ page }) => {

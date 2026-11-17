@@ -1,6 +1,13 @@
 import type { Messages } from './messages';
 
 export const en: Messages = {
+  common: { retry: 'Retry' },
+  attribution: {
+    providedBy: 'Lyrics from',
+    uploadedBy: 'Uploaded by',
+    madeBy: 'Made by',
+    writtenBy: 'Written by',
+  },
   app: {
     name: 'ZH3 Marea',
     documentTitle: (section) => `${section} – ZH3 Marea`,
@@ -12,7 +19,6 @@ export const en: Messages = {
     library: 'Library',
     exports: 'Exports',
     settings: 'Settings',
-    spotify: 'Spotify',
     label: 'Main',
   },
   shell: {
@@ -24,15 +30,11 @@ export const en: Messages = {
     switchToDark: 'Switch to dark theme',
     openPalette: 'Search or go to…',
     paletteShortcut: 'Ctrl K',
-    spotifyConnected: 'Spotify connected',
-    spotifyDisconnected: 'Spotify not connected',
     queueCount: (pending) => (pending === 1 ? '1 job queued' : `${String(pending)} jobs queued`),
     notifications: 'Notifications',
   },
   player: {
     nothingPlaying: 'Nothing playing',
-    playOnSpotify: 'Play something on Spotify',
-    connectSpotify: 'Connect Spotify',
     nowPlaying: 'Now playing',
     previous: 'Previous',
     next: 'Next',
@@ -63,33 +65,40 @@ export const en: Messages = {
     recents: 'Recent projects',
     recentsEmpty: 'Your projects will show up here as soon as you open lyrics.',
     openProjectAria: (title) => `Open ${title}`,
-    spotifyNowTitle: 'Playing on Spotify',
-    spotifyIdle: 'Nothing is playing on Spotify right now.',
-    spotifyOpenInEditor: 'Open in Editor',
-    spotifyRefresh: 'Refresh',
-    spotifyPlaying: 'Playing',
-    spotifyPaused: 'Paused',
   },
   search: {
     subtitle: "You'll see what lyrics are available before opening them",
-    subtitleSpotify: 'Connected to Spotify: results include cover art and track ID',
     label: 'Search song',
-    placeholder: 'Search a song by title or artist',
-    prompt: 'Type a title or an artist to see what lyrics are available.',
+    placeholder: 'Search by title/artist, or paste a Spotify, Apple Music link, or ISRC',
+    prompt:
+      'Type a title or artist, or paste a Spotify link/URI, Apple Music link, or ISRC to fetch lyrics.',
     searching: 'Searching…',
     emptyTitle: 'No results',
     emptyHint: "Try another title or add the artist's name.",
     kind: {
       syllable: 'Syllable-synced lyrics',
       line: 'Line-synced lyrics',
+      static: 'Static lyrics (untimed)',
       none: 'No synced lyrics',
     },
-    spotifyBadge: 'Spotify',
+    directKind: {
+      spotify: 'Spotify track',
+      isrc: 'ISRC',
+      apple_music: 'Apple Music',
+    },
+    directTitle: (label, id) => `${label} · ${id}`,
+    directNoLyrics:
+      'No lyrics were found for that link or code. Try searching by title and artist via LRCLIB.',
+    directFallbackHint: 'Spicy Lyrics could not answer. Search by title and artist to use LRCLIB.',
     createClip: 'Create clip',
+    moreVersions: (count: number) => (count === 1 ? '+1 version' : `+${String(count)} versions`),
+    toggleVersionsAria: (count: number, expanded: boolean) =>
+      expanded
+        ? `Hide ${String(count)} ${count === 1 ? 'version' : 'versions'}`
+        : `Show ${String(count)} more ${count === 1 ? 'version' : 'versions'}`,
     noSyncedLyrics: 'This song has no synced lyrics',
     fetching: 'Fetching the lyrics…',
     lyricsNotFound: "I couldn't find synced lyrics for that song.",
-    spotifyFallback: "Couldn't reach Spotify; showing LRCLIB results instead.",
   },
   library: {
     filterLabel: 'Filter library',
@@ -129,6 +138,8 @@ export const en: Messages = {
     resetLook: 'Reset to defaults',
     resetDone: 'Settings reset',
     undo: 'Undo',
+    lineFallbackNote: 'Line-synced lyrics: per-word effects are disabled.',
+    staticFallbackNote: 'Static untimed lyrics: using static rendering without per-word effects.',
     tabs: {
       style: 'Style',
       background: 'Background',
@@ -190,6 +201,8 @@ export const en: Messages = {
       fxIntensity: 'FX intensity',
       fxAdaptBg: 'Adapt effect colors to background',
       fxDebug: 'Debug word effects',
+      wordfxDisabledLine: 'Per-word effects disabled: these lyrics are line-synced.',
+      wordfxDisabledStatic: 'Per-word effects disabled: these lyrics are static (untimed).',
     },
     hooks: {
       targetLabel: 'Target duration',
@@ -341,7 +354,8 @@ export const en: Messages = {
     menuCollapsed: 'Collapsed menu',
     menuCollapsedHint: 'Also with Ctrl+B',
     spicyTitle: 'Spicy Lyrics',
-    spicyIntro: 'Optional: adds syllable-synced lyrics for more songs.',
+    advanced: 'Advanced',
+    spicyIntro: 'The website includes Spicy Lyrics access. Only change this key to use your own.',
     spicyKey: 'Access key',
     spicyHint: (origin) =>
       `Stored unencrypted in this browser. When you create it in Spicy Lyrics, allow this site: ${origin}`,
@@ -349,28 +363,12 @@ export const en: Messages = {
     spicyTesting: 'Testing…',
     spicyWorks: 'The key works',
     spicySaved: 'Key saved',
-    spicyRemoved: 'Key removed',
+    spicyNotSaved: 'Your key is available for this visit, but the browser could not save it.',
+    spicyRemoved: 'Your key was removed; the site default will be used',
     experimentalTitle: 'Experimental features',
     wordfxLabel: 'Semantic word effects',
     wordfxHint:
       'Individual words react to their meaning and emotion (time, loss, love…), inside the word itself. Visible in preview and exports.',
-    spotifyTitle: 'Spotify',
-    spotifyIntro:
-      'Optional: connect your account with your own Client ID for cover-art search and now playing on Home.',
-    spotifyClientId: 'Client ID',
-    spotifyClientIdPlaceholder: 'Client ID from your app on developer.spotify.com',
-    spotifyRedirectUri: 'Redirect URI (register this in your Spotify app)',
-    spotifyCopy: 'Copy',
-    spotifyCopied: 'Redirect URI copied.',
-    spotifyConnect: 'Connect',
-    spotifyConnecting: 'Connecting…',
-    spotifyDisconnect: 'Disconnect',
-    spotifyStatusConnected: 'Connected to Spotify',
-    spotifyStatusDisconnected: 'Not connected',
-    spotifyConnectedToast: 'Spotify connected.',
-    spotifyDisconnectedToast: 'Spotify disconnected.',
-    spotifyCallbackWorking: 'Finishing Spotify connection…',
-    spotifyCallbackBack: 'Back to Settings',
     aboutTitle: 'About',
     sourceCode: 'Source code',
     sourceCodeHint: 'GNU AGPL-3.0 license. No backend or ZH3 Marea accounts.',
@@ -388,7 +386,7 @@ export const en: Messages = {
       'Your Currents presets.',
       'Your export history and any videos still stored here.',
       'Your settings: theme, language and export preferences.',
-      'Your Spicy Lyrics key and the Spotify connection, including your Client ID.',
+      'Your optional Spicy Lyrics key.',
       'Saved lyrics and the offline copy of the app.',
     ],
     wipeBackupHint:
@@ -401,6 +399,12 @@ export const en: Messages = {
       "I couldn't delete everything. Try again, or clear this site's data from your browser settings.",
   },
   toast: {
+    referenceUnavailable:
+      'Could not retrieve the lyrics. Your project is still saved; you can retry.',
+    referenceSelectionReset: 'The lyrics changed. Review the verse selection before exporting.',
+    referenceFallback: 'Spicy Lyrics is unavailable; opened lyrics from LRCLIB.',
+    spicyUnavailable: 'Spicy Lyrics is unavailable. Looking for lyrics on LRCLIB.',
+    spicyLimited: 'Too many requests to Spicy Lyrics. Try again in a moment; using LRCLIB.',
     opened: (title) => `Opened "${title}" in the Editor`,
     notSaved:
       "I couldn't save in this browser (private mode or out of space?). The project stays open but won't be kept in the Library.",
@@ -423,6 +427,7 @@ export const en: Messages = {
       lyricsfileVersion: "That lyrics file is from a version I don't know.",
     },
     project: {
+      referenceTrackMissing: 'Select the song again in Search to retrieve its lyrics.',
       invalidJson: "That file isn't valid JSON.",
       notObject: 'A project field should be an object.',
       notList: 'A project field should be a list.',
@@ -438,23 +443,15 @@ export const en: Messages = {
       tooLarge: 'That project file is too large.',
     },
     provider: {
+      spicyKeyInvalid: () => 'Use a Spicy Lyrics publishable key starting with sl_pk_.',
+      spicySecretKey: () => 'Secret keys must never be used in a browser. Use a publishable key.',
       busy: (service) => `${service} is busy. Try again in a moment.`,
       noResponse: (service) => `I couldn't reach ${service}. Check your connection.`,
       wait: (service, seconds) =>
         `${service} asks to wait ${String(seconds)} s before another request.`,
-      spicyKeyMissing: () => 'Enter your Spicy Lyrics key in Settings.',
+      spicyKeyMissing: () => 'Spicy Lyrics is not configured on this site. Using LRCLIB.',
       spicyKeyRejected: () =>
         "Spicy Lyrics didn't accept the key. Check that it's correct and that it allows this site.",
-      spotifyClientMissing: () => 'Paste your Spotify Client ID in Settings first.',
-      spotifyInvalidClient: () =>
-        "Spotify doesn't recognize that Client ID. Check it in your Spotify for Developers dashboard.",
-      spotifyRejected: () => 'Spotify rejected access. Reconnect your account in Settings.',
-      spotifyNotConnected: () => 'Spotify is not connected. Connect it in Settings.',
-      spotifyStateMismatch: () =>
-        "Spotify's response doesn't match this request. Try connecting again.",
-      spotifyDenied: () =>
-        "Spotify didn't authorize the connection. Try again and accept permissions.",
-      spotifyCoverFailed: () => "I couldn't download the cover art from Spotify.",
     },
     preset: {
       tooLarge: "That file is larger than 256 KB: it doesn't look like a Corriente.",

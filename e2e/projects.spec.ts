@@ -73,19 +73,25 @@ test.describe('opening lyrics', () => {
     await expect(page).toHaveURL(/\/app\/#home$/);
   });
 
-  test('imports a desktop .marea.json and downloads it back unchanged in substance', async ({
+  test('imports a non-provider desktop .marea.json and downloads it back unchanged in substance', async ({
     page,
   }) => {
     const original = JSON.parse(readFileSync(RICH_PROJECT, 'utf8')) as {
       title: string;
       schema: string;
-      lyrics: { lines: unknown[] };
+      lyrics: { source: string; lines: unknown[] };
       cinematic: unknown;
       editor: unknown;
     };
 
+    // Provider-derived imports are intentionally references; own files retain desktop compatibility.
+    original.lyrics.source = '';
     await page.goto('/app/');
-    await pickWith(page, 'Abrir proyecto', RICH_PROJECT);
+    await pickWith(page, 'Abrir proyecto', {
+      name: 'own.marea.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(original)),
+    });
     await expect(page.getByRole('heading', { level: 2, name: original.title })).toBeVisible();
 
     await page.goto('/app/#library');
@@ -183,6 +189,7 @@ test.describe('search', () => {
 
   test('lists results with their lyrics badge and opens one', async ({ page }) => {
     await page.route('https://lrclib.net/api/search*', (route) => mock(route, 200, TRACKS));
+    await page.route('**/api/deezer/search*', (route) => mock(route, 200, { data: [] }));
     await page.goto('/app/#search');
     await page.getByRole('searchbox', { name: 'Buscar canción' }).fill('marea');
 
@@ -194,6 +201,129 @@ test.describe('search', () => {
     await page.getByRole('button', { name: 'Crear clip' }).first().click();
     await expect(page).toHaveURL(/\/app\/#editor$/);
     await expect(page.getByRole('heading', { level: 2, name: 'Marea alta' })).toBeVisible();
+  });
+
+  test('normalizes dirty titles, groups duplicates, enriches covers via Deezer, and exports a clip without tainting canvas', async ({
+    page,
+  }) => {
+    test.setTimeout(process.env.CI ? 300_000 : 120_000);
+    const TINY_PNG = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVQI12P4z8DwHwcAAf8A/Q1y4T8AAAAASUVORK5CYII=',
+      'base64',
+    );
+    await page.route('https://lrclib.net/api/search*', (route) =>
+      mock(route, 200, [
+        {
+          id: 10,
+          trackName: 'Humbe - KINTSUGI (Lyric Video)',
+          artistName: 'HUMBE',
+          albumName: '',
+          duration: 200,
+          instrumental: false,
+          syncedLyrics: '[00:01.00] Linea uno\n[00:04.00] Linea dos',
+          hasWordSync: false,
+          lyricsfile: '',
+        },
+        {
+          id: 11,
+          trackName: 'KINTSUGI [Official Audio]',
+          artistName: 'Humbe',
+          albumName: '',
+          duration: 200,
+          instrumental: false,
+          syncedLyrics: '[00:01.00] Linea uno',
+          hasWordSync: true,
+          lyricsfile:
+            "version: '1.0'\nlines:\n  - {text: Linea uno, start_ms: 1000, end_ms: 2000}\n",
+        },
+        {
+          id: 12,
+          trackName: 'KINTSUGI (Sped Up)',
+          artistName: 'Humbe',
+          albumName: '',
+          duration: 165,
+          instrumental: false,
+          syncedLyrics: '[00:01.00] Rapido',
+          hasWordSync: false,
+          lyricsfile: '',
+        },
+      ]),
+    );
+    await page.route('**/api/deezer/search*', (route) => {
+      const q = new URL(route.request().url()).searchParams.get('q') ?? '';
+      if (q.toLowerCase().includes('sped')) {
+        return mock(route, 200, {
+          data: [
+            {
+              id: 902,
+              title: 'KINTSUGI (Sped Up)',
+              duration: 165,
+              artist: { name: 'Humbe' },
+              album: {
+                title: 'KINTSUGI (Sped Up)',
+                cover_medium: 'https://cdn-images.dzcdn.net/images/cover/sped/250x250.jpg',
+                cover_xl: 'https://cdn-images.dzcdn.net/images/cover/sped/1000x1000.jpg',
+              },
+            },
+          ],
+        });
+      }
+      return mock(route, 200, {
+        data: [
+          {
+            id: 901,
+            title: 'KINTSUGI',
+            duration: 200,
+            artist: { name: 'Humbe' },
+            album: {
+              title: 'ESENCIA',
+              cover_medium: 'https://cdn-images.dzcdn.net/images/cover/kintsugi/250x250.jpg',
+              cover_xl: 'https://cdn-images.dzcdn.net/images/cover/kintsugi/1000x1000.jpg',
+            },
+          },
+        ],
+      });
+    });
+    await page.route('https://cdn-images.dzcdn.net/**', (route) =>
+      route.fulfill({
+        status: 200,
+        headers: CORS,
+        contentType: 'image/png',
+        body: TINY_PNG,
+      }),
+    );
+
+    await page.goto('/app/#search');
+    await page.getByRole('searchbox', { name: 'Buscar canción' }).fill('Kintsugi');
+
+    await expect(page.getByText('KINTSUGI', { exact: true })).toBeVisible();
+    await expect(page.getByText('KINTSUGI (Sped Up)')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Mostrar 1 versión más/ })).toBeVisible();
+    await expect(
+      page.locator('img[src="https://cdn-images.dzcdn.net/images/cover/kintsugi/250x250.jpg"]'),
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: /Mostrar 1 versión más/ }).click();
+    await expect(page.getByRole('button', { name: /Ocultar 1 versión/ })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Crear clip' }).first().click();
+    await expect(page).toHaveURL(/\/app\/#editor$/);
+    await expect(page.getByRole('heading', { level: 2, name: 'KINTSUGI' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('button', { name: 'Reproducir' })).toBeEnabled({
+      timeout: 30_000,
+    });
+
+    // Verify the Deezer cover was saved and exports to MP4 cleanly without canvas tainting.
+    await page.getByRole('button', { name: /Linea uno/ }).click();
+    await page.getByLabel('Formato').selectOption('square');
+    await page.getByRole('button', { name: 'Exportar', exact: true }).click();
+    await page.getByRole('link', { name: /Exportaciones/ }).click();
+    const downloadBtn = page.getByRole('button', { name: 'Descargar' });
+    await expect(downloadBtn).toBeVisible({ timeout: process.env.CI ? 240_000 : 90_000 });
+    const downloadPromise = page.waitForEvent('download');
+    await downloadBtn.click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/\.mp4$/);
   });
 
   test('says so when nothing matches', async ({ page }) => {
@@ -209,24 +339,147 @@ test.describe('search', () => {
     await page.getByRole('searchbox', { name: 'Buscar canción' }).fill('marea');
     await expect(page.getByRole('alert')).toHaveText(/LRCLIB está ocupado/);
   });
+
+  test('parses a Spotify track URL and ISRC locally without Spotify API calls, and disables wordfx on line/static sync', async ({
+    page,
+  }) => {
+    let spotifyApiCalls = 0;
+    await page.route('https://api.spotify.com/**', async (route) => {
+      spotifyApiCalls += 1;
+      await route.abort();
+    });
+    await page.route('https://open.spotify.com/oembed*', async (route) => {
+      await mock(route, 200, {
+        title: 'Animals',
+        thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/mock-cover',
+      });
+    });
+    await page.route('https://image-cdn-ak.spotifycdn.com/**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: CORS,
+        contentType: 'image/png',
+        body: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVQI12P4z8DwHwcAAf8A/Q1y4T8AAAAASUVORK5CYII=',
+          'base64',
+        ),
+      });
+    });
+    await page.route('https://lrclib.net/api/search*', async (route) => {
+      await mock(route, 200, [
+        {
+          trackName: 'Animals',
+          artistName: 'Maroon 5',
+          albumName: 'V',
+          duration: 231,
+          plainLyrics: 'Letra estática',
+        },
+      ]);
+    });
+    await page.route('https://itunes.apple.com/lookup*', async (route) => {
+      await mock(route, 200, {
+        resultCount: 1,
+        results: [
+          {
+            wrapperType: 'track',
+            trackName: 'Animals',
+            artistName: 'Maroon 5',
+            collectionName: 'V',
+            trackTimeMillis: 231000,
+            artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+          },
+        ],
+      });
+    });
+    await page.route('https://api.spicylyrics.org/v1/lyrics/*', async (route) => {
+      const url = route.request().url();
+      if (url.endsWith('/7KNmIjcmGJIBrhP2s5Vioe') || url.endsWith('/1440857781')) {
+        await mock(route, 200, {
+          id: '7KNmIjcmGJIBrhP2s5Vioe',
+          ids: { spotify: '7KNmIjcmGJIBrhP2s5Vioe', apple_music: '1440857781' },
+          type: 'Line',
+          source: 'spicy_lyrics',
+          SongWriters: ['Adam Levine', 'Shellback'],
+          UploadAttribution: { Uploader: { username: 'Ana' }, Maker: { username: 'Leo' } },
+          content: [{ Text: 'Línea de prueba', StartTime: 1, EndTime: 3 }],
+        });
+        return;
+      }
+      if (url.endsWith('/USRC17607839')) {
+        await mock(route, 200, {
+          id: '7KNmIjcmGJIBrhP2s5Vioe',
+          type: 'Static',
+          source: 'spotify',
+          content: [{ Text: 'Letra estática' }],
+        });
+        return;
+      }
+      await mock(route, 429, {});
+    });
+
+    await page.goto('/app/#search');
+    const box = page.getByRole('searchbox', { name: 'Buscar canción' });
+    await box.fill('https://open.spotify.com/track/7KNmIjcmGJIBrhP2s5Vioe?si=xyz');
+    await expect(page.getByText('Animals')).toBeVisible();
+    await expect(page.getByText('Maroon 5')).toBeVisible();
+    await expect(page.getByText('Letra por línea')).toBeVisible();
+    await page.getByRole('button', { name: 'Crear clip' }).click();
+
+    await expect(page).toHaveURL(/\/app\/#editor$/);
+    await expect(page.getByRole('heading', { level: 2, name: 'Animals' })).toBeVisible();
+    await expect(page.getByText('Escrita por Adam Levine, Shellback')).toBeVisible();
+    await expect(page.getByText(/Sincronización por línea/)).toBeVisible();
+    await expect(page.getByText(/Efectos por palabra desactivados/)).toBeVisible();
+    await expect(page.getByRole('slider', { name: 'Intensidad FX' })).toBeDisabled();
+    await expect(page.getByText(/Ana/)).toBeVisible();
+    await expect(page.getByText(/Leo/)).toBeVisible();
+
+    await page.goto('/app/#search');
+    await box.fill('us-rc1-76-07839');
+    await expect(page.locator('.results').getByText('Animals')).toBeVisible();
+    await expect(page.locator('.results').getByText('Maroon 5')).toBeVisible();
+    await expect(page.getByText('Letra estática (sin tiempos)')).toBeVisible();
+    await page.getByRole('button', { name: 'Crear clip' }).click();
+    await expect(page).toHaveURL(/\/app\/#editor$/);
+    await expect(page.getByText(/Letra estática sin tiempos/)).toBeVisible();
+    await expect(page.getByRole('slider', { name: 'Intensidad FX' })).toBeDisabled();
+
+    await page.goto('/app/#search');
+    await box.fill('https://music.apple.com/us/song/animals/1440857781');
+    await expect(page.locator('.results').getByText('Animals')).toBeVisible();
+    await expect(page.locator('.results').getByText('Maroon 5')).toBeVisible();
+
+    await page.goto('/app/#search');
+    await box.fill('1440857781');
+    await expect(page.locator('.results').getByText('Animals')).toBeVisible();
+
+    await page.goto('/app/#search');
+    await box.fill('spotify:track:AAAAAAAAAAAAAAAAAAAAAA');
+    await expect(page.getByRole('alert')).toHaveText(/Spicy Lyrics pide esperar/);
+    await expect(page.getByText(/Busca por título y artista/)).toBeVisible();
+    expect(spotifyApiCalls).toBe(0);
+  });
 });
 
 test.describe('settings', () => {
   test('keeps the Spicy Lyrics key and tests it', async ({ page }) => {
     await page.route('https://api.spicylyrics.org/**', (route) => mock(route, 200, {}));
     await page.goto('/app/#settings');
+    await page.getByText('Avanzado', { exact: true }).click();
     await page.getByLabel('Clave de acceso').fill('sl_pk_prueba');
     await page.getByRole('button', { name: 'Probar clave' }).click();
     await expect(page.getByText('La clave funciona')).toBeVisible();
 
     await page.reload();
+    await page.getByText('Avanzado', { exact: true }).click();
     await expect(page.getByLabel('Clave de acceso')).toHaveValue('sl_pk_prueba');
   });
 
   test('says when Spicy rejects the key', async ({ page }) => {
     await page.route('https://api.spicylyrics.org/**', (route) => mock(route, 401, {}));
     await page.goto('/app/#settings');
-    await page.getByLabel('Clave de acceso').fill('mala');
+    await page.getByText('Avanzado', { exact: true }).click();
+    await page.getByLabel('Clave de acceso').fill('sl_pk_rejected');
     await page.getByRole('button', { name: 'Probar clave' }).click();
     await expect(page.getByText(/Spicy Lyrics no aceptó la clave/)).toBeVisible();
   });

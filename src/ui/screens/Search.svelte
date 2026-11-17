@@ -1,20 +1,26 @@
 <script lang="ts">
-  import { SvelteMap } from 'svelte/reactivity';
+  import { SvelteSet } from 'svelte/reactivity';
+  import { lyricsSyncQuality, type Lyrics } from '@/features/lyrics/model';
+  import type { CoverMatch } from '@/features/providers/cover';
   import { trackKind, type LrclibTrack } from '@/features/providers/lrclib';
-  import type { SpotifyTrack } from '@/features/providers/spotify';
-  import { toneFor } from '@/features/storage/meta';
-  import { createFromSpotifyTrack, createFromTrack } from '../actions';
-  import Badge from '../components/Badge.svelte';
-  import Button from '../components/Button.svelte';
+  import { spicyResolvedIds } from '@/features/providers/spicy';
+  import { parseTrackIdentifier, type ParsedTrackIdentifier } from '@/features/providers/trackId';
+  import {
+    enrichMissingTrackCover,
+    fetchTrackMetadata,
+    type TrackMetadata,
+  } from '@/features/providers/trackMeta';
+  import { cleanArtist, cleanTitle, groupTrackResults, matchKey } from '@/shared/trackNormalize';
+  import { createFromIdentifier, createFromTrack } from '../actions';
   import Empty from '../components/Empty.svelte';
   import ScreenHead from '../components/ScreenHead.svelte';
   import { describeError } from '../errors';
   import { i18n } from '../i18n.svelte';
   import Icon from '../icons/Icon.svelte';
-  import { lrclib } from '../services';
-  import Cover from '../shell/Cover.svelte';
+  import { coverProvider, lrclib, spicy } from '../services';
+  import { coverEnricher } from '../state/coverEnricher.svelte';
   import { spicyKey } from '../state/spicyKey.svelte';
-  import { spotifyStatus } from '../state/spotify.svelte';
+  import SearchResultRow from './SearchResultRow.svelte';
 
   /** Wait for a pause in typing so each keystroke does not become a request. */
   const DEBOUNCE_MS = 350;
@@ -22,129 +28,206 @@
   /** Songs with syllable timing first, then line timing, then the ones without lyrics. */
   const KIND_RANK = { syllable: 0, line: 1, none: 2 } as const;
 
-  type UnifiedTrack =
-    | {
-        readonly source: 'spotify';
-        readonly key: string;
-        readonly track: SpotifyTrack;
-        readonly badgeKind: 'syllable' | 'line' | 'none' | null;
-      }
-    | {
-        readonly source: 'lrclib';
-        readonly key: string;
-        readonly track: LrclibTrack;
-        readonly badgeKind: 'syllable' | 'line' | 'none';
-      };
+  interface LrclibItem {
+    readonly source: 'lrclib';
+    readonly key: string;
+    readonly track: LrclibTrack;
+    readonly title: string;
+    readonly artist: string;
+    readonly badgeKind: 'syllable' | 'line' | 'none';
+  }
+
+  interface LrclibGroup {
+    readonly source: 'group';
+    readonly key: string;
+    readonly primary: LrclibItem;
+    readonly variants: readonly LrclibItem[];
+  }
+
+  interface IdentifierItem {
+    readonly source: 'identifier';
+    readonly key: string;
+    readonly identifier: ParsedTrackIdentifier;
+    readonly lyrics: Lyrics;
+    readonly meta: TrackMetadata | null;
+    readonly badgeKind: 'syllable' | 'line' | 'static';
+  }
+
+  type SearchEntry = LrclibGroup | IdentifierItem;
 
   type Status =
     | { kind: 'idle' }
     | { kind: 'loading' }
-    | { kind: 'done'; items: readonly UnifiedTrack[]; fallbackNote: string }
-    | { kind: 'failed'; message: string };
-
-  function normKey(title: string, artist: string): string {
-    return `${title.trim().toLowerCase()}|${artist.split(',')[0]?.trim().toLowerCase() ?? ''}`;
-  }
+    | { kind: 'done'; items: readonly SearchEntry[]; emptyHint?: string }
+    | { kind: 'failed'; message: string; hint?: string };
 
   const m = $derived(i18n.m);
   let query = $state('');
   let status = $state.raw<Status>({ kind: 'idle' });
   /** Key of the track whose lyrics are being opened, so its button cannot be pressed twice. */
   let opening = $state<string | null>(null);
+  const expandedGroups = new SvelteSet<string>();
+
+  function pickListCover(match: CoverMatch | null | undefined): string | null {
+    if (!match) return null;
+    const hiDpi = typeof window !== 'undefined' && window.devicePixelRatio > 1.5;
+    return hiDpi
+      ? (match.coverBig ?? match.coverMedium ?? match.coverXl ?? match.coverSmall)
+      : (match.coverMedium ?? match.coverBig ?? match.coverXl ?? match.coverSmall);
+  }
+
+  function buildGroups(found: readonly LrclibTrack[]): LrclibGroup[] {
+    const items: LrclibItem[] = found.map((track) => ({
+      source: 'lrclib',
+      key: `lrc-${String(track.id)}`,
+      track,
+      title: cleanTitle(track.trackName, track.artistName),
+      artist: cleanArtist(track.artistName),
+      badgeKind: trackKind(track),
+    }));
+    return groupTrackResults(items, (item) => ({
+      title: item.title,
+      artist: item.artist,
+      rank: KIND_RANK[item.badgeKind],
+    }))
+      .sort((a, b) => KIND_RANK[a.primary.badgeKind] - KIND_RANK[b.primary.badgeKind])
+      .map((group) => ({
+        source: 'group',
+        key: group.key,
+        primary: group.primary,
+        variants: group.variants,
+      }));
+  }
 
   $effect(() => {
     const text = query.trim();
-    const useSpotify = spotifyStatus.connected;
-    if (text.length < MIN_QUERY_LENGTH) {
+    coverEnricher.resetForQuery();
+    expandedGroups.clear();
+
+    const directId = parseTrackIdentifier(text);
+    if (!directId && text.length < MIN_QUERY_LENGTH) {
       status = { kind: 'idle' };
       return;
     }
     status = { kind: 'loading' };
     let stale = false;
+    const isStale = (): boolean => stale;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      if (!useSpotify) {
-        lrclib.search(text).then(
-          (found) => {
-            if (stale) return;
-            const items: UnifiedTrack[] = found
-              .toSorted((a, b) => KIND_RANK[trackKind(a)] - KIND_RANK[trackKind(b)])
-              .map((track) => ({
-                source: 'lrclib',
-                key: `lrc-${String(track.id)}`,
-                track,
-                badgeKind: trackKind(track),
-              }));
-            status = { kind: 'done', items, fallbackNote: '' };
+      if (directId) {
+        const lyricsPromise = spicy.fetch({
+          title: '',
+          artist: '',
+          trackId: directId.id,
+          ...(directId.kind === 'spotify' ? { spotifyId: directId.id } : {}),
+        });
+        const initialMetaPromise =
+          directId.kind === 'spotify' || directId.kind === 'apple_music'
+            ? fetchTrackMetadata({ identifier: directId })
+            : Promise.resolve(null);
+        void Promise.all([lyricsPromise, initialMetaPromise]).then(
+          async ([lyrics, initialMeta]) => {
+            if (isStale()) return;
+            if (!lyrics) {
+              status = {
+                kind: 'done',
+                items: [],
+                emptyHint: i18n.m.search.directNoLyrics,
+              };
+              return;
+            }
+            const resolvedIds = spicyResolvedIds(lyrics);
+            const needsFollowup =
+              Boolean(resolvedIds?.appleMusic && directId.kind !== 'apple_music') ||
+              Boolean(resolvedIds?.spotify && directId.kind !== 'spotify') ||
+              !initialMeta?.artist;
+            const resolvedMeta = needsFollowup
+              ? ((await fetchTrackMetadata({
+                  identifier: directId,
+                  lyrics,
+                  ...(resolvedIds ? { resolvedIds } : {}),
+                })) ?? initialMeta)
+              : initialMeta;
+            const meta = await enrichMissingTrackCover(
+              resolvedMeta,
+              coverProvider,
+              controller.signal,
+            );
+            if (isStale()) return;
+            status = {
+              kind: 'done',
+              items: [
+                {
+                  source: 'identifier',
+                  key: `id-${directId.kind}-${directId.id}`,
+                  identifier: directId,
+                  lyrics,
+                  meta,
+                  badgeKind: lyricsSyncQuality(lyrics),
+                },
+              ],
+            };
           },
           (error: unknown) => {
-            if (!stale) status = { kind: 'failed', message: describeError(i18n.m, error) };
+            if (!stale) {
+              status = {
+                kind: 'failed',
+                message: describeError(i18n.m, error),
+                hint: i18n.m.search.directFallbackHint,
+              };
+            }
           },
         );
         return;
       }
 
-      void Promise.allSettled([spotifyStatus.search(text), lrclib.search(text)]).then(
-        ([spRes, lrcRes]) => {
+      lrclib.search(text).then(
+        (found) => {
           if (stale) return;
-          const lrcTracks = lrcRes.status === 'fulfilled' ? lrcRes.value : [];
-          if (spRes.status === 'fulfilled') {
-            const byKey = new SvelteMap<string, LrclibTrack>();
-            for (const lt of lrcTracks) {
-              const k = normKey(lt.trackName, lt.artistName);
-              const prev = byKey.get(k);
-              if (!prev || KIND_RANK[trackKind(lt)] < KIND_RANK[trackKind(prev)]) {
-                byKey.set(k, lt);
-              }
-            }
-            const items: UnifiedTrack[] = spRes.value.map((track) => {
-              const matched = byKey.get(normKey(track.title, track.artist));
-              return {
-                source: 'spotify',
-                key: `sp-${track.id}`,
-                track,
-                badgeKind: matched ? trackKind(matched) : null,
-              };
-            });
-            status = { kind: 'done', items, fallbackNote: '' };
-            return;
-          }
-          if (lrcRes.status === 'fulfilled') {
-            const items: UnifiedTrack[] = lrcTracks
-              .toSorted((a, b) => KIND_RANK[trackKind(a)] - KIND_RANK[trackKind(b)])
-              .map((track) => ({
-                source: 'lrclib',
-                key: `lrc-${String(track.id)}`,
-                track,
-                badgeKind: trackKind(track),
-              }));
-            status = { kind: 'done', items, fallbackNote: i18n.m.search.spotifyFallback };
-            return;
-          }
-          status = { kind: 'failed', message: describeError(i18n.m, spRes.reason) };
+          status = { kind: 'done', items: buildGroups(found) };
+        },
+        (error: unknown) => {
+          if (!stale) status = { kind: 'failed', message: describeError(i18n.m, error) };
         },
       );
     }, DEBOUNCE_MS);
     return () => {
       stale = true;
+      controller.abort();
       clearTimeout(timer);
     };
   });
 
-  async function create(item: UnifiedTrack): Promise<void> {
+  function toggleGroup(key: string): void {
+    if (expandedGroups.has(key)) expandedGroups.delete(key);
+    else expandedGroups.add(key);
+  }
+
+  function requestCover(item: LrclibItem, groupKey: string): void {
+    coverEnricher.requestVisible(
+      {
+        title: item.title,
+        artist: item.artist,
+        ...(item.track.duration > 0 ? { durationSec: Math.round(item.track.duration) } : {}),
+      },
+      groupKey,
+    );
+  }
+
+  async function createLrclib(item: LrclibItem): Promise<void> {
     opening = item.key;
-    if (item.source === 'spotify') {
-      await createFromSpotifyTrack(item.track);
-    } else {
-      await createFromTrack(item.track);
-    }
+    await createFromTrack(item.track);
+    opening = null;
+  }
+
+  async function createIdentifier(item: IdentifierItem): Promise<void> {
+    opening = item.key;
+    await createFromIdentifier(item.identifier, item.lyrics, item.meta);
     opening = null;
   }
 </script>
 
-<ScreenHead
-  title={m.nav.search}
-  subtitle={spotifyStatus.connected ? m.search.subtitleSpotify : m.search.subtitle}
-/>
+<ScreenHead title={m.nav.search} subtitle={m.search.subtitle} />
 
 <div class="search-box">
   <Icon name="search" />
@@ -164,45 +247,74 @@
     <p class="note">{m.search.searching}</p>
   {:else if status.kind === 'failed'}
     <p class="note" role="alert">{status.message}</p>
-  {:else if status.items.length === 0}
-    <Empty title={m.search.emptyTitle} hint={m.search.emptyHint} />
-  {:else}
-    {#if status.fallbackNote}
-      <p class="note">{status.fallbackNote}</p>
+    {#if status.hint}
+      <p class="note">{status.hint}</p>
     {/if}
-    {#each status.items as item (item.key)}
-      {@const title = item.source === 'spotify' ? item.track.title : item.track.trackName}
-      {@const artist = item.source === 'spotify' ? item.track.artist : item.track.artistName}
-      {@const coverUrl = item.source === 'spotify' ? item.track.coverUrl : null}
-      {@const disabled =
-        opening !== null ||
-        (item.source === 'lrclib' && item.badgeKind === 'none') ||
-        (item.source === 'spotify' && item.badgeKind === 'none' && !spicyKey.value)}
-      <div class="result">
-        <div class="art">
-          {#if coverUrl}
-            <img src={coverUrl} alt="" />
-          {:else}
-            <Cover tone={toneFor(title, artist)} />
-          {/if}
-        </div>
-        <div class="text">
-          <div class="title">{title}</div>
-          <div class="artist">{artist}</div>
-        </div>
-        {#if item.badgeKind}
-          <Badge kind={item.badgeKind} label={m.search.kind[item.badgeKind]} />
-        {:else}
-          <span class="sp-pill">{m.search.spotifyBadge}</span>
+  {:else if status.items.length === 0}
+    <Empty title={m.search.emptyTitle} hint={status.emptyHint ?? m.search.emptyHint} />
+  {:else}
+    {#each status.items as entry (entry.key)}
+      {#if entry.source === 'identifier'}
+        {@const title =
+          entry.meta?.title ??
+          m.search.directTitle(m.search.directKind[entry.identifier.kind], entry.identifier.id)}
+        {@const artist =
+          entry.meta?.artist ?? (entry.lyrics.credit || (entry.lyrics.attribution?.provider ?? ''))}
+        <SearchResultRow
+          {title}
+          {artist}
+          coverUrl={entry.meta?.coverUrl ?? null}
+          badgeKind={entry.badgeKind}
+          disabled={opening !== null}
+          opening={opening === entry.key}
+          onCreate={() => void createIdentifier(entry)}
+        />
+      {:else}
+        {@const enriched = coverEnricher.peek(entry.key)}
+        {@const expanded = expandedGroups.has(entry.key)}
+        <SearchResultRow
+          title={entry.primary.title}
+          artist={enriched?.artist ?? entry.primary.artist}
+          coverUrl={pickListCover(enriched)}
+          badgeKind={entry.primary.badgeKind}
+          disabled={opening !== null || entry.primary.badgeKind === 'none'}
+          opening={opening === entry.primary.key}
+          disabledTitle={entry.primary.badgeKind === 'none' && !spicyKey.available
+            ? m.search.noSyncedLyrics
+            : undefined}
+          moreVersionsCount={entry.variants.length}
+          {expanded}
+          onVisible={() => {
+            requestCover(entry.primary, entry.key);
+          }}
+          onToggleVersions={() => {
+            toggleGroup(entry.key);
+          }}
+          onCreate={() => void createLrclib(entry.primary)}
+        />
+        {#if expanded}
+          {#each entry.variants as variantItem (variantItem.key)}
+            {@const variantKey = matchKey(variantItem.artist, variantItem.title)}
+            {@const variantEnriched = coverEnricher.peek(variantKey)}
+            <SearchResultRow
+              variant
+              title={variantItem.title}
+              artist={variantEnriched?.artist ?? variantItem.artist}
+              coverUrl={pickListCover(variantEnriched)}
+              badgeKind={variantItem.badgeKind}
+              disabled={opening !== null || variantItem.badgeKind === 'none'}
+              opening={opening === variantItem.key}
+              disabledTitle={variantItem.badgeKind === 'none' && !spicyKey.available
+                ? m.search.noSyncedLyrics
+                : undefined}
+              onVisible={() => {
+                requestCover(variantItem, variantKey);
+              }}
+              onCreate={() => void createLrclib(variantItem)}
+            />
+          {/each}
         {/if}
-        <Button
-          {disabled}
-          title={item.badgeKind === 'none' && !spicyKey.value ? m.search.noSyncedLyrics : undefined}
-          onclick={() => void create(item)}
-        >
-          {opening === item.key ? m.search.fetching : m.search.createClip}
-        </Button>
-      </div>
+      {/if}
     {/each}
   {/if}
 </div>
@@ -249,66 +361,5 @@
   .note {
     color: var(--muted);
     padding: var(--space-3) 0;
-  }
-
-  .result {
-    display: grid;
-    grid-template-columns: 48px minmax(0, 1fr) auto auto;
-    gap: 14px;
-    align-items: center;
-    padding: var(--space-2) 10px;
-    border-radius: 12px;
-  }
-
-  .result:hover {
-    background: var(--hover);
-  }
-
-  .art {
-    width: 48px;
-    height: 48px;
-    border-radius: 8px;
-    overflow: hidden;
-  }
-
-  .art img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-  }
-
-  .sp-pill {
-    font-size: var(--fs-xs);
-    color: var(--ok);
-    background: var(--pill);
-    padding: 4px 10px;
-    border-radius: var(--r-pill);
-  }
-
-  .title {
-    font-weight: 600;
-  }
-
-  .artist {
-    font-size: var(--fs-sm);
-    color: var(--muted);
-  }
-
-  .title,
-  .artist {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  @media (max-width: 760px) {
-    .result {
-      grid-template-columns: 48px minmax(0, 1fr) auto;
-    }
-
-    .result :global(.badge) {
-      display: none;
-    }
   }
 </style>

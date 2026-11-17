@@ -2,12 +2,21 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { PresetDocument } from '@/features/presets/schema';
 import type { CacheEntry } from '@/features/providers/cache';
 import type { JsonObject } from '@/shared/json';
-import type { ProjectMeta } from './meta';
+import { projectMeta, type ProjectMeta } from './meta';
+import {
+  isLegacySpicyProject,
+  migrateLegacySpicyProject,
+  projectToJson,
+  readStoredProject,
+} from '@/features/projects/file';
+import { isRecord } from '@/shared/json';
+import { REFERENCE_SCHEMA } from '@/features/projects/reference';
+import { scrubLegacySpotifySecrets } from './cleanupMigration';
 
 // One IndexedDB database for everything small and structured. Large binaries (audio, exported video) go to OPFS, see opfs.ts.
 
 export const DB_NAME = 'zh3marea';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 export interface ExportClipRecord {
   readonly id: string;
@@ -31,6 +40,8 @@ interface AppSchema extends DBSchema {
   /** The `.marea.json` content of each project, kept apart so listing the library never loads covers and lyrics. */
   projectFiles: { key: string; value: JsonObject };
   lyricsCache: { key: string; value: CacheEntry };
+  /** Album cover enrichment cache keyed by normalized `matchKey(artist, title)`. */
+  coverCache: { key: string; value: CacheEntry };
   /** API keys and tokens of this device. Not encrypted: a key stored next to its secret would be false assurance. */
   secrets: { key: string; value: string };
   /** User-created Corrientes presets, keyed by lowercase name. */
@@ -46,6 +57,32 @@ interface AppSchema extends DBSchema {
 }
 
 export type AppDb = IDBPDatabase<AppSchema>;
+
+/** Runs before the shared connection is visible, so legacy text cannot reach lists or downloads. */
+export async function scrubSpicyStorage(db: AppDb): Promise<void> {
+  const tx = db.transaction(['projects', 'projectFiles', 'lyricsCache'], 'readwrite');
+  const files = tx.objectStore('projectFiles');
+  const metas = tx.objectStore('projects');
+  let cursor = await files.openCursor();
+  while (cursor) {
+    const raw = cursor.value;
+    if (isLegacySpicyProject(raw) || (isRecord(raw) && raw.schema === REFERENCE_SCHEMA)) {
+      const reference = isLegacySpicyProject(raw)
+        ? migrateLegacySpicyProject(raw)
+        : readStoredProject(raw);
+      await cursor.update(projectToJson(reference));
+      const meta = await metas.get(cursor.key);
+      if (meta) await metas.put(projectMeta(reference, meta.id, meta.updatedAt));
+    }
+    cursor = await cursor.continue();
+  }
+  let cached = await tx.objectStore('lyricsCache').openCursor();
+  while (cached) {
+    if (cached.key.startsWith('spicy|')) await cached.delete();
+    cached = await cached.continue();
+  }
+  await tx.done;
+}
 
 let opened: Promise<AppDb> | undefined;
 
@@ -68,11 +105,22 @@ export function appDb(): Promise<AppDb> {
         const exportsStore = db.createObjectStore('exportHistory', { keyPath: 'id' });
         exportsStore.createIndex('by-created', 'createdAt');
       }
+      if (oldVersion < 4) {
+        db.createObjectStore('coverCache');
+      }
     },
     // Another tab is deleting or upgrading the database: let go so it is not blocked.
     blocking() {
       void closeAppDb();
     },
+  }).then(async (db) => {
+    try {
+      await Promise.all([scrubSpicyStorage(db), scrubLegacySpotifySecrets(db)]);
+      return db;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
   });
   return opened;
 }

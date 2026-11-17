@@ -42,13 +42,16 @@ test.describe('headers served by wrangler dev from public/_headers', () => {
     expect(policy).toBe(declared('/app/*', 'content-security-policy'));
     expect(policy).toContain("'wasm-unsafe-eval'");
     expect(policy).not.toMatch(UNSAFE);
-    const origins = policy.match(/https:\/\/[a-z.]+/g) ?? [];
+    const origins = policy.match(/https:\/\/[a-z0-9.*-]+/g) ?? [];
     expect([...new Set(origins)].sort()).toEqual([
-      'https://accounts.spotify.com',
+      'https://*.mzstatic.com',
       'https://api.spicylyrics.org',
-      'https://api.spotify.com',
+      'https://cdn-images.dzcdn.net',
       'https://i.scdn.co',
+      'https://image-cdn-ak.spotifycdn.com',
+      'https://itunes.apple.com',
       'https://lrclib.net',
+      'https://open.spotify.com',
     ]);
     expect(headers['x-frame-options']).toBe('DENY');
     expect(headers['x-content-type-options']).toBe('nosniff');
@@ -111,5 +114,20 @@ test.describe('headers served by wrangler dev from public/_headers', () => {
     const rules = readHeaderRules();
     expect(rules.length).toBeLessThanOrEqual(100);
     for (const rule of rules) expect(rule.pattern.split('*').length - 1).toBeLessThanOrEqual(1);
+  });
+
+  test('/api/deezer/* enforces route allowlist and origin restriction via the Worker', async ({
+    request,
+  }) => {
+    const missingQuery = await request.get('/api/deezer/search?q=');
+    expect(missingQuery.status()).toBe(400);
+
+    const disallowedPath = await request.get('/api/deezer/artist/1');
+    expect(disallowedPath.status()).toBe(404);
+
+    const foreignOrigin = await request.get('/api/deezer/search?q=test', {
+      headers: { Origin: 'https://evil.example' },
+    });
+    expect(foreignOrigin.status()).toBe(403);
   });
 });
