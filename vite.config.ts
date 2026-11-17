@@ -60,8 +60,19 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },
-    // Spotify rejects "localhost" redirect URIs, so the dev server binds the loopback IP.
-    server: { host: '127.0.0.1', port: 5173, strictPort: true },
+    // Bind the loopback IP so origins stay consistent with the Spicy Lyrics allowlist.
+    server: {
+      host: '127.0.0.1',
+      port: 5173,
+      strictPort: true,
+      proxy: {
+        '/api/deezer': {
+          target: 'https://api.deezer.com',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api\/deezer/, ''),
+        },
+      },
+    },
     test: {
       include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
       environment: 'node',
