@@ -43,7 +43,7 @@ import { projectStore } from '@/features/storage/projects';
 import { PreviewClient } from '@/render/previewClient';
 import type { LyricsWithCredit } from '@/render/scene';
 import { defaultStyle } from '@/render/style';
-import { isCoverSizeAllowed } from '@/shared/imageSize';
+import { decodeCoverPng, isCoverSizeAllowed } from '@/shared/imageSize';
 import { describeError } from '../errors';
 import { i18n } from '../i18n.svelte';
 import { exportQueue } from '../state/exportQueue.svelte';
@@ -80,18 +80,6 @@ const SAVE_DEBOUNCE_MS = 400;
 function browserStorage(): Storage | null {
   try {
     return localStorage;
-  } catch {
-    return null;
-  }
-}
-
-function decodeBase64Bytes(b64: string): Uint8Array | null {
-  if (!b64) return null;
-  try {
-    const bin = atob(b64);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-    return isCoverSizeAllowed(out) ? out : null;
   } catch {
     return null;
   }
@@ -156,8 +144,10 @@ export class EditorController {
   private thumbTimer: ReturnType<typeof setTimeout> | null = null;
   private thumbToken = 0;
   private loadToken = 0;
+  private coverToken = 0;
 
   openProject(project: ClipProject, id: string | null): void {
+    this.coverToken += 1;
     this.stopAudioPlayback();
     this.playing = false;
     this.project = project;
@@ -170,7 +160,7 @@ export class EditorController {
       ...(project.lyrics.attribution ? { attribution: project.lyrics.attribution } : {}),
       ...(project.lyrics.delivery ? { delivery: project.lyrics.delivery } : {}),
     };
-    this.coverBytes = decodeBase64Bytes(project.coverPngB64);
+    this.coverBytes = decodeCoverPng(project.coverPngB64);
     this.coverPalette = [];
     this.wordfx.reset();
     this.hoverRange = null;
@@ -198,6 +188,8 @@ export class EditorController {
         title: project.title || i18n.m.editor.untitled,
         artist: project.artist,
         tone: toneFor(project.title, project.artist),
+        coverPngB64: this.coverBytes ? project.coverPngB64 : '',
+        coverUrl: project.track?.coverUrl ?? null,
       },
       { playing: false, progress: 0, onToggle: () => void this.togglePlaying() },
     );
@@ -533,29 +525,37 @@ export class EditorController {
       ...this.look,
       style: { ...this.look.style, title, artist },
     };
-    player.load(
-      {
-        title: title || i18n.m.editor.untitled,
-        artist,
-        tone: toneFor(title, artist),
-      },
-      {
-        playing: this.playing,
-        progress: this.offsetMs / Math.max(1, this.durationMs),
-        onToggle: () => void this.togglePlaying(),
-      },
-    );
+    this.updatePlayerTrack();
     this.configureWorker();
     this.markDirty();
   }
 
+  private updatePlayerTrack(): void {
+    if (!this.project) return;
+    player.updateTrack({
+      title: this.project.title || i18n.m.editor.untitled,
+      artist: this.project.artist,
+      tone: toneFor(this.project.title, this.project.artist),
+      coverPngB64: this.coverBytes ? this.project.coverPngB64 : '',
+      coverUrl: this.project.track?.coverUrl ?? null,
+    });
+  }
+
   async setCoverFile(file: File): Promise<void> {
     if (!this.project) return;
+    const project = this.project;
+    const token = ++this.coverToken;
+    const isCurrent = () =>
+      token === this.coverToken && this.project === project && session.project === project;
     let bmp: ImageBitmap;
     try {
       bmp = await createImageBitmap(file);
     } catch {
-      notifications.show(i18n.m.editor.background.badCover, 'error');
+      if (isCurrent()) notifications.show(i18n.m.editor.background.badCover, 'error');
+      return;
+    }
+    if (!isCurrent()) {
+      bmp.close();
       return;
     }
     const canvas = document.createElement('canvas');
@@ -572,15 +572,22 @@ export class EditorController {
     const pngBlob = await new Promise<Blob | null>((resolve) => {
       canvas.toBlob(resolve, 'image/png');
     });
+    if (!isCurrent()) return;
     if (!pngBlob) {
       notifications.show(i18n.m.editor.background.badCover, 'error');
       return;
     }
     const bytes = new Uint8Array(await pngBlob.arrayBuffer());
+    if (!isCurrent()) return;
+    if (!isCoverSizeAllowed(bytes)) {
+      notifications.show(i18n.m.editor.background.badCover, 'error');
+      return;
+    }
     let bin = '';
     for (const byte of bytes) bin += String.fromCharCode(byte);
     this.project.coverPngB64 = btoa(bin);
     this.coverBytes = bytes;
+    this.updatePlayerTrack();
     this.configureWorker();
     this.markDirty();
   }
@@ -884,13 +891,26 @@ export class EditorController {
       this.saveTimer = null;
     }
     const proj = this.project;
-    if (!proj) return;
+    if (!proj || session.project !== proj) return;
     const storage = browserStorage();
     if (storage) saveLastLook(storage, proj.editor);
     if (this.projectId) void projectStore.save(proj, this.projectId).then(() => library.refresh());
   }
 
+  closeProject(): void {
+    this.coverToken += 1;
+    this.loadToken += 1;
+    this.stopAudioPlayback();
+    this.playing = false;
+    this.client?.setPlaying(false, 'solo', this.offsetMs);
+    if (this.saveTimer !== null) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    this.project = null;
+    this.projectId = null;
+  }
+
   dispose(): void {
+    this.coverToken += 1;
     this.loadToken += 1;
     this.cancelScheduledThumbs();
     this.stopAudioPlayback();

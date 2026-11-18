@@ -3,7 +3,7 @@
   import { i18n } from '../i18n.svelte';
   import { layout } from '../state/layout.svelte';
   import { player } from '../state/player.svelte';
-  import Cover from './Cover.svelte';
+  import PlayerArtwork from './PlayerArtwork.svelte';
 
   const m = $derived(i18n.m.player);
   const track = $derived(player.track);
@@ -11,7 +11,15 @@
 
 {#if track && layout.isDock}
   <div class="player" role="group" aria-label={m.nowPlaying}>
-    <div class="cover"><Cover tone={track.tone} /></div>
+    <div class="cover">
+      {#key `${track.coverPngB64 ?? ''}|${track.coverUrl ?? ''}`}
+        <PlayerArtwork
+          tone={track.tone}
+          coverPngB64={track.coverPngB64 ?? ''}
+          coverUrl={track.coverUrl ?? null}
+        />
+      {/key}
+    </div>
     <div class="meta">
       <div class="t">{track.title}</div>
       <div class="a">{track.artist}</div>

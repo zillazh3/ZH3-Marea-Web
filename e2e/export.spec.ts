@@ -138,7 +138,18 @@ test.describe('export', () => {
     // Verify the finished clip also appears under Library -> Clips.
     await page.getByRole('link', { name: 'Biblioteca' }).click();
     await page.getByRole('button', { name: 'Clips' }).click();
-    await expect(page.getByRole('button', { name: /Descargar: Marea de luz/ })).toBeVisible();
+    const clip = page.getByRole('button', { name: /Descargar: Marea de luz/ });
+    await expect(clip).toBeVisible();
+
+    await page.getByRole('button', { name: 'Proyectos' }).click();
+    await page.getByRole('button', { name: 'Eliminar' }).click();
+    await page.getByRole('button', { name: '¿Eliminar?' }).click();
+    await expect(page.getByRole('button', { name: 'Abrir Marea de luz' })).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('button', { name: 'Clips' }).click();
+    const savedDownload = page.waitForEvent('download');
+    await clip.click();
+    expect((await savedDownload).suggestedFilename()).toBe(download.suggestedFilename());
 
     // Verify clearFinished clears completed jobs and shows empty state.
     await page.getByRole('link', { name: /Exportaciones/ }).click();

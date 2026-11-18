@@ -3,6 +3,8 @@ export interface PlayerTrack {
   artist: string;
   /** Index into the placeholder cover palettes in tokens.css, until real artwork exists. */
   tone: number;
+  coverPngB64?: string;
+  coverUrl?: string | null;
 }
 
 let track = $state<PlayerTrack | null>(null);
@@ -29,6 +31,15 @@ export const player = {
     playing = options.playing;
     progress = options.progress;
     toggleHandler = options.onToggle ?? null;
+  },
+  updateTrack(next: PlayerTrack): void {
+    track = next;
+  },
+  clear(): void {
+    track = null;
+    playing = false;
+    progress = 0;
+    toggleHandler = null;
   },
   setPlaying(next: boolean): void {
     playing = next;

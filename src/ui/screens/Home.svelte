@@ -73,10 +73,10 @@
       <button
         class="item"
         onclick={() => void openSaved(item.id)}
-        aria-label={m.home.openProjectAria(item.title)}
+        aria-label={m.home.openProjectAria(item.title.trim() || m.editor.untitled)}
       >
-        <Thumb tone={item.tone} lines={item.preview} />
-        <span class="caption">{item.title}</span>
+        <Thumb {item} />
+        <span class="caption" dir="auto">{item.title.trim() || m.editor.untitled}</span>
       </button>
     {/each}
   </div>

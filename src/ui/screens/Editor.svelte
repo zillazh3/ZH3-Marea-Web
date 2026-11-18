@@ -42,6 +42,7 @@
       loadedId = id;
       editor.openProject(p, id);
     } else if (!p) {
+      editor.closeProject();
       loadedProject = null;
       loadedId = null;
     }

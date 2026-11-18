@@ -81,16 +81,17 @@
   {/if}
   <div class="lib">
     {#each projects as item (item.id)}
+      {@const title = item.title.trim() || m.editor.untitled}
       <div class="entry">
         <button
           class="open"
           onclick={() => void openSaved(item.id)}
-          aria-label={m.library.open(item.title)}
+          aria-label={m.library.open(title)}
         >
-          <Thumb tone={item.tone} lines={item.preview} />
+          <Thumb {item} />
         </button>
         <div class="meta">
-          <div class="title">{item.title}</div>
+          <div class="title" dir="auto">{title}</div>
           {#if item.artist}<div class="detail">{item.artist}</div>{/if}
           <div class="detail">{m.library.summary(item.lineCount, item.kind)}</div>
         </div>
@@ -109,7 +110,7 @@
             onclick={() => {
               if (confirming === item.id) {
                 confirming = null;
-                void deleteSaved(item.id, item.title);
+                void deleteSaved(item.id, title);
               } else {
                 confirming = item.id;
               }
@@ -222,7 +223,7 @@
 
   .lib {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
     gap: var(--space-5) var(--space-4);
   }
 
@@ -261,6 +262,7 @@
   .title {
     font-weight: 600;
     font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
   }
 
   .detail {

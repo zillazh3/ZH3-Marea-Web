@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { demoLyrics } from '@/features/lyrics/demo';
 import { newProject } from '@/features/projects/project';
+import { toReferenceProject } from '@/features/projects/reference';
 import { COVER_TONES, projectMeta, toneFor } from './meta';
 
 describe('projectMeta', () => {
@@ -40,5 +41,38 @@ describe('projectMeta', () => {
       lyrics: { ...project.lyrics, lines: project.lyrics.lines.slice(0, 2) },
     };
     expect(projectMeta(short, 'x', 0).preview).toHaveLength(2);
+  });
+
+  it('uses the saved verse range and appearance for the thumbnail', () => {
+    const edited = {
+      ...project,
+      editor: {
+        first: 0,
+        last: 0,
+        params: { align: 0.65 },
+        style: { font_frac: 0.085, text_rgb: [234, 213, 90] },
+      },
+    };
+    const meta = projectMeta(edited, 'x', 0);
+    expect(meta.preview).toEqual(['Camino solo por la ciudad']);
+    expect(meta.previewLook).toMatchObject({
+      align: 0.65,
+      fontFrac: 0.085,
+      textRgb: [234, 213, 90],
+      hasArtwork: false,
+    });
+  });
+
+  it('keeps the appearance of a reference without saving lyric text or cover bytes in the list', () => {
+    const reference = toReferenceProject({
+      ...project,
+      coverPngB64: 'eA==',
+      editor: { style: { bg_sat: 1.6 } },
+    });
+    const meta = projectMeta(reference, 'x', 0);
+    expect(meta.preview).toEqual([]);
+    expect(meta.previewLook).toMatchObject({ saturation: 1.6, hasArtwork: true });
+    expect(JSON.stringify(meta)).not.toContain(reference.coverPngB64);
+    expect(projectMeta({ ...project, reference: reference.reference }, 'x', 0).preview).toEqual([]);
   });
 });

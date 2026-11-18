@@ -4,7 +4,7 @@
   import { layout } from '../state/layout.svelte';
   import { nowPlaying } from '../state/nowPlaying.svelte';
   import { player } from '../state/player.svelte';
-  import Cover from './Cover.svelte';
+  import PlayerArtwork from './PlayerArtwork.svelte';
   import { tip } from './tooltip.svelte';
 
   const m = $derived(i18n.m.player);
@@ -28,7 +28,13 @@
   >
     <div class="cv">
       {#if track}
-        <Cover tone={track.tone} />
+        {#key `${track.coverPngB64 ?? ''}|${track.coverUrl ?? ''}`}
+          <PlayerArtwork
+            tone={track.tone}
+            coverPngB64={track.coverPngB64 ?? ''}
+            coverUrl={track.coverUrl ?? null}
+          />
+        {/key}
         <i class="prog" style:width="{player.progress * 100}%"></i>
       {:else if external?.track.coverUrl}
         <img src={external.track.coverUrl} alt="" crossorigin="anonymous" />

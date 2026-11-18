@@ -49,3 +49,15 @@ export function isCoverSizeAllowed(bytes: Uint8Array): boolean {
     size.width * size.height <= MAX_COVER_PIXELS
   );
 }
+
+export function decodeCoverPng(base64: string): Uint8Array<ArrayBuffer> | null {
+  if (!base64) return null;
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return isCoverSizeAllowed(bytes) ? bytes : null;
+  } catch {
+    return null;
+  }
+}

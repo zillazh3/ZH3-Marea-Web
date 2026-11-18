@@ -168,6 +168,9 @@ test('scrubs legacy Spicy storage and downloads a reference without provider req
     await route.abort();
   });
   await seedLegacyProject(page);
+  const preview = page.getByRole('button', { name: `Abrir ${TITLE}` }).locator('.thumb');
+  await expect(preview.locator('b')).toHaveText(TITLE);
+  await expect(preview.getByText('stale provider lyric')).toHaveCount(0);
   const stored = await storedState(page);
   expect(stored.file).toMatchObject({
     schema: 'marea.web-reference',

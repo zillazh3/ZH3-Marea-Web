@@ -46,18 +46,11 @@ export function clipRangeMs(
   return [head.start, Math.max(head.start + 1, maxEnd + CLIP_TAIL_MS)];
 }
 
-export function restoreEditorState(
-  project: ClipProject,
+export function restoreProjectLook(
+  project: Pick<ClipProject, 'title' | 'artist' | 'editor' | 'background'>,
   systemReduceMotion: boolean,
-): RestoredEditorState {
-  const n = project.lyrics.lines.length;
+): LookState {
   const ed = project.editor;
-  const defFirst = 0;
-  const defLast = Math.max(0, Math.min(n - 1, DEFAULT_VERSES - 1));
-  const rawFirst = typeof ed.first === 'number' && Number.isFinite(ed.first) ? ed.first : defFirst;
-  const rawLast = typeof ed.last === 'number' && Number.isFinite(ed.last) ? ed.last : defLast;
-  const [first, last] = clampVerseRange(rawFirst, rawLast, n);
-
   const baseStyle: Style = {
     ...defaultStyle(),
     title: project.title,
@@ -92,6 +85,21 @@ export function restoreEditorState(
     if (typeof ed.params.scale === 'boolean') look.params.scale = ed.params.scale;
     if (typeof ed.params.reduce === 'boolean') look.params.reduce = ed.params.reduce;
   }
+  return look;
+}
+
+export function restoreEditorState(
+  project: ClipProject,
+  systemReduceMotion: boolean,
+): RestoredEditorState {
+  const n = project.lyrics.lines.length;
+  const ed = project.editor;
+  const defFirst = 0;
+  const defLast = Math.max(0, Math.min(n - 1, DEFAULT_VERSES - 1));
+  const rawFirst = typeof ed.first === 'number' && Number.isFinite(ed.first) ? ed.first : defFirst;
+  const rawLast = typeof ed.last === 'number' && Number.isFinite(ed.last) ? ed.last : defLast;
+  const [first, last] = clampVerseRange(rawFirst, rawLast, n);
+  const look = restoreProjectLook(project, systemReduceMotion);
 
   const rawAudioSrc = ed.audio_source;
   const audioSource: AudioSourceMode =
