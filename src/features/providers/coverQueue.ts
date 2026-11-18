@@ -121,7 +121,9 @@ export class CoverEnrichmentQueue {
       }
       if (isCurrent()) this.onResolved(task.key, match);
     } catch {
+      // A failed cover lookup still resolves the row, so dependents (the Spicy probe) are not left waiting.
       match = null;
+      if (isCurrent()) this.onResolved(task.key, null);
     } finally {
       task.resolve(isCurrent() ? match : null);
     }

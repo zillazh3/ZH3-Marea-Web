@@ -1,5 +1,6 @@
 import type { Lyrics } from '@/features/lyrics/model';
 import type { JsonObject } from '@/shared/json';
+import type { LyricsDelivery } from '@/shared/lyricsAttribution';
 
 export const PROJECT_SCHEMA = 'marea.project';
 export const PROJECT_VERSION = 1;
@@ -32,6 +33,8 @@ export interface ClipProject {
   /** Positive: the file's audio runs late relative to the lyrics. */
   audioOffsetMs: number;
   lyrics: Lyrics;
+  /** Retains the saved reference when a fetch falls back to another provider. */
+  reference?: LyricsDelivery;
   cinematic: JsonObject;
   background: JsonObject;
   editor: JsonObject;

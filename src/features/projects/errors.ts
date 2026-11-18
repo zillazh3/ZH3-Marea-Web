@@ -11,6 +11,7 @@ export type ProjectErrorCode =
   | 'badVersion'
   | 'unsupportedVersion'
   | 'badArtists'
+  | 'referenceTrackMissing'
   | 'tooLarge';
 
 /**

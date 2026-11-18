@@ -5,7 +5,7 @@ export interface ParsedTrackIdentifier {
   readonly id: string;
 }
 
-const SPOTIFY_ID_RE = /^[A-Za-z0-9]{22}$/;
+export const SPOTIFY_ID_RE = /^[A-Za-z0-9]{22}$/;
 const ISRC_RE = /^[A-Za-z]{2}[A-Za-z0-9]{3}\d{7}$/;
 const APPLE_ID_RE = /^\d{4,20}$/;
 const BARE_APPLE_ID_RE = /^\d{6,20}$/;

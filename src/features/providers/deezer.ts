@@ -192,6 +192,7 @@ export function scoreTrackMatch(query: CoverQuery, candidate: TrackScoreCandidat
   if (diff <= 3) score += 0.15;
   else if (diff <= 7) score += 0.1;
   else if (diff <= 15) score += 0.04;
+  else if (titleScore >= 0.94 && artistScore >= 0.9) score -= 0.08;
   else score -= 0.35;
 
   return Math.max(0, Math.min(1, score));

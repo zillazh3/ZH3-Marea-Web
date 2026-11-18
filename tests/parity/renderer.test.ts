@@ -25,6 +25,49 @@ function toArrayBuffer(buf: Buffer): ArrayBuffer {
 }
 
 describe('CanvasKit Scene snapshot rendering', () => {
+  it('keeps Spicy end credit visible even with optional credits off, without drawing a floating overlay box', async () => {
+    const ck = await CanvasKitInit({ locateFile: () => wasmPath });
+    const fonts = new Fonts(ck, toArrayBuffer(boldBytes), toArrayBuffer(regularBytes));
+    try {
+      const lyrics = demoLyrics();
+      const spec = {
+        lyrics,
+        coverBytes: null,
+        demoCoverLabel: true,
+        width: 216,
+        height: 384,
+        params: defaultParams(),
+        style: { ...defaultStyle(), credit: false, wmText: '' },
+        clipStartMs: 12000,
+      };
+      const plainMid = renderSnapshotPng(ck, fonts, spec, 12500);
+      const plainEnd = renderSnapshotPng(ck, fonts, spec, 52000);
+      const delivered = {
+        ...lyrics,
+        delivery: { provider: 'spicy' as const, trackId: 'test-track' },
+      };
+      const providerMid = renderSnapshotPng(ck, fonts, { ...spec, lyrics: delivered }, 12500);
+      expect(providerMid).toEqual(plainMid);
+
+      const providerEnd = renderSnapshotPng(ck, fonts, { ...spec, lyrics: delivered }, 52000);
+      expect(providerEnd).not.toEqual(plainEnd);
+
+      const namedLyrics = {
+        ...delivered,
+        credit: 'Spicy Lyrics · uploaded by Lyric Uploader, made by Timing Maker',
+        attribution: {
+          provider: 'Spicy Lyrics',
+          uploader: { name: 'Lyric Uploader' },
+          maker: { name: 'Timing Maker' },
+        },
+      };
+      const namedEnd = renderSnapshotPng(ck, fonts, { ...spec, lyrics: namedLyrics }, 52000);
+      expect(namedEnd).not.toEqual(providerEnd);
+    } finally {
+      fonts.dispose();
+    }
+  });
+
   it('renders deterministic PNG frames across timestamps (intro dots, active wipe, watermark)', async () => {
     const ck = await CanvasKitInit({ locateFile: () => wasmPath });
     const fonts = new Fonts(ck, toArrayBuffer(boldBytes), toArrayBuffer(regularBytes));

@@ -13,7 +13,7 @@ const BASE = 'https://lrclib.net/api';
 const SERVICE = 'LRCLIB';
 /** Browsers cannot set User-Agent; LRCLIB asks apps to identify themselves with this header instead. */
 const CLIENT_HEADER = { 'Lrclib-Client': 'ZH3 Marea Web/0.1' };
-const TTL: Ttl = { foundMs: 30 * DAY_MS, missMs: DAY_MS };
+const TTL: Ttl = { foundMs: 7 * DAY_MS, missMs: DAY_MS };
 const MIN_INTERVAL_MS = 250;
 const DURATION_TOLERANCE_MS = 3000;
 

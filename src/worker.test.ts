@@ -66,6 +66,32 @@ describe('Deezer Cloudflare Worker proxy', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('marks every JSON response nosniff, errors included', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json({ data: [{ id: 1, title: 'fantasmas' }] })),
+    );
+    const deps = { fetchImpl: fetchMock, cache: memoryCache() };
+    const ctx = { waitUntil: vi.fn() };
+
+    const ok = await handleDeezerProxy(
+      new Request('https://marea.example/api/deezer/search?q=fantasmas'),
+      {},
+      ctx,
+      deps,
+    );
+    const missing = await handleDeezerProxy(
+      new Request('https://marea.example/api/deezer/artist/1'),
+      {},
+      ctx,
+      deps,
+    );
+
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+
   it('rejects foreign origins and uses a short TTL for empty misses', async () => {
     const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(Response.json({ data: [] })));
     const ctx = { waitUntil: vi.fn() };

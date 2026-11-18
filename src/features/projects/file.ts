@@ -9,6 +9,20 @@ import {
 import { asArray, asString, asText, isRecord, parseJson, type JsonObject } from '@/shared/json';
 import { ProjectError } from './errors';
 import {
+  REFERENCE_SCHEMA,
+  REFERENCE_VERSION,
+  isReferenceProject,
+  isReferenceOnly,
+  isSpicyLyrics,
+  safeReferenceBackground,
+  safeReferenceCinematic,
+  safeReferenceEditor,
+  timingSignature,
+  toReferenceProject,
+  type ReferenceProject,
+  type StoredProject,
+} from './reference';
+import {
   DEFAULT_BACKGROUND,
   DEFAULT_CINEMATIC,
   PROJECT_SCHEMA,
@@ -130,6 +144,9 @@ function readLyrics(value: unknown): Lyrics {
     source: asString(value.source),
     credit: asString(value.credit),
     writers: asArray(orEmpty(value.writers)).map(asText),
+    ...(isRecord(value.delivery) && value.delivery.provider === 'spicy'
+      ? { delivery: { provider: 'spicy' as const, trackId: asString(value.delivery.trackId) } }
+      : {}),
   });
 }
 
@@ -180,6 +197,11 @@ export function readProject(raw: unknown): ClipProject {
     throw new ProjectError('tooLarge', 'cover_png_b64');
   const lyrics = readLyrics(raw.lyrics ?? {});
   const audio = obj(isFalsy(raw.audio) ? {} : raw.audio, 'audio');
+  const delivery = isRecord(raw.reference)
+    ? raw.reference
+    : isRecord(raw.delivery)
+      ? raw.delivery
+      : {};
   const extra: JsonObject = {};
   for (const [key, value] of Object.entries(raw)) {
     // defineProperty, not assignment: a "__proto__" key must stay an own property rather than set the prototype.
@@ -200,6 +222,9 @@ export function readProject(raw: unknown): ClipProject {
     audioPath: asString(audio.path).trim(),
     audioOffsetMs: num(audio.offset_ms ?? 0, 'audio.offset_ms'),
     lyrics,
+    ...(delivery.provider === 'spicy'
+      ? { reference: { provider: 'spicy' as const, trackId: asString(delivery.trackId) } }
+      : {}),
     cinematic: isRecord(raw.cinematic) ? raw.cinematic : structuredClone(DEFAULT_CINEMATIC),
     background: isRecord(raw.background) ? raw.background : structuredClone(DEFAULT_BACKGROUND),
     editor: isRecord(raw.editor) ? raw.editor : {},
@@ -212,6 +237,127 @@ export function parseProjectText(text: string): ClipProject {
   const raw = parseJson(text);
   if (raw === null) throw new ProjectError('invalidJson');
   return readProject(raw);
+}
+
+/** Only known metadata may cross the reference boundary; never spread provider or desktop payloads. */
+function readReference(raw: JsonObject): ReferenceProject {
+  if (readVersion(raw.version) !== REFERENCE_VERSION)
+    throw new ProjectError('unsupportedVersion', 'version');
+  if (!isRecord(raw.reference) || raw.reference.provider !== 'spicy')
+    throw new ProjectError('missingKey', 'reference', 'provider');
+  if (typeof raw.cover_png_b64 === 'string' && raw.cover_png_b64.length > MAX_COVER_B64_CHARS)
+    throw new ProjectError('tooLarge', 'cover_png_b64');
+  const audio = isRecord(raw.audio) ? raw.audio : {};
+  return {
+    kind: 'reference',
+    title: asString(raw.title),
+    artist: asString(raw.artist),
+    coverPngB64: asString(raw.cover_png_b64),
+    source: '',
+    track: readTrack(raw.track),
+    audioPath: asString(audio.path),
+    audioOffsetMs: num(audio.offset_ms ?? 0, 'audio.offset_ms'),
+    reference: { provider: 'spicy', trackId: asString(raw.reference.trackId) },
+    timingSignature:
+      typeof raw.timing_signature === 'string' && /^[a-f0-9]{1,8}$/.test(raw.timing_signature)
+        ? raw.timing_signature
+        : '',
+    lineCount:
+      typeof raw.line_count === 'number' && Number.isFinite(raw.line_count)
+        ? Math.max(0, Math.trunc(raw.line_count))
+        : 0,
+    lyricsKind: raw.lyrics_kind === 'line' ? 'line' : 'syllable',
+    cinematic: safeReferenceCinematic(raw.cinematic),
+    background: safeReferenceBackground(raw.background),
+    editor: safeReferenceEditor(raw.editor),
+  };
+}
+
+export function isLegacySpicyProject(raw: unknown): boolean {
+  if (!isRecord(raw) || raw.schema !== PROJECT_SCHEMA) return false;
+  const lyrics = isRecord(raw.lyrics) ? raw.lyrics : {};
+  return (
+    (isRecord(raw.reference) && raw.reference.provider === 'spicy') ||
+    (isRecord(raw.delivery) && raw.delivery.provider === 'spicy') ||
+    isSpicyLyrics({
+      source: asString(lyrics.source),
+      ...(isRecord(lyrics.delivery) && lyrics.delivery.provider === 'spicy'
+        ? { delivery: { provider: 'spicy' as const, trackId: asString(lyrics.delivery.trackId) } }
+        : {}),
+    }) ||
+    ['apple_music', 'spicy_lyrics', 'spotify'].includes(asString(raw.source).trim().toLowerCase())
+  );
+}
+
+/** Scrubs recognizable old records even when their lyrics are damaged or their track ID was lost. */
+export function migrateLegacySpicyProject(raw: JsonObject): ReferenceProject {
+  const lyrics = isRecord(raw.lyrics) ? raw.lyrics : {};
+  const delivery = isRecord(lyrics.delivery)
+    ? lyrics.delivery
+    : isRecord(raw.delivery)
+      ? raw.delivery
+      : {};
+  const reference = isRecord(raw.reference) ? raw.reference : delivery;
+  const track = isRecord(raw.track) ? raw.track : {};
+  const audio = isRecord(raw.audio) ? raw.audio : {};
+  const cover = asString(raw.cover_png_b64);
+  let signature = '';
+  try {
+    signature = timingSignature(readLyrics(lyrics));
+  } catch {
+    /* A broken lyric body still must be removed. */
+  }
+  return readReference({
+    schema: REFERENCE_SCHEMA,
+    version: REFERENCE_VERSION,
+    reference: {
+      provider: 'spicy',
+      trackId: asString(reference.trackId).trim() || asText(track.id).trim(),
+    },
+    title: raw.title,
+    artist: raw.artist,
+    cover_png_b64: cover.length <= MAX_COVER_B64_CHARS ? cover : '',
+    track: {
+      id: asText(track.id),
+      title: asString(track.title),
+      artists: asArray(track.artists).map(asText),
+      album: asString(track.album),
+      duration_ms:
+        typeof track.duration_ms === 'number' && Number.isFinite(track.duration_ms)
+          ? track.duration_ms
+          : 0,
+      cover_url: typeof track.cover_url === 'string' ? track.cover_url : null,
+      uri: asString(track.uri),
+    },
+    audio: {
+      path: asString(audio.path),
+      offset_ms:
+        typeof audio.offset_ms === 'number' && Number.isFinite(audio.offset_ms)
+          ? audio.offset_ms
+          : 0,
+    },
+    cinematic: raw.cinematic,
+    background: raw.background,
+    editor: raw.editor,
+    timing_signature: signature,
+    line_count: Array.isArray(lyrics.lines) ? lyrics.lines.length : 0,
+    lyrics_kind:
+      Array.isArray(lyrics.lines) && lyrics.lines.some((line) => isRecord(line) && line.approx)
+        ? 'line'
+        : 'syllable',
+  });
+}
+
+export function readStoredProject(raw: unknown): StoredProject {
+  if (isRecord(raw) && raw.schema === REFERENCE_SCHEMA) return readReference(raw);
+  if (isRecord(raw) && isLegacySpicyProject(raw)) return migrateLegacySpicyProject(raw);
+  return readProject(raw);
+}
+
+export function parseStoredProjectText(text: string): StoredProject {
+  const raw = parseJson(text);
+  if (raw === null) throw new ProjectError('invalidJson');
+  return readStoredProject(raw);
 }
 
 // ---- writing ----
@@ -240,7 +386,38 @@ function lineJson(line: Line): JsonObject {
   return out;
 }
 
-export function projectToJson(project: ClipProject): JsonObject {
+export function projectToJson(project: StoredProject): JsonObject {
+  if (isReferenceOnly(project)) {
+    const ref = isReferenceProject(project) ? project : toReferenceProject(project);
+    return {
+      schema: REFERENCE_SCHEMA,
+      version: REFERENCE_VERSION,
+      title: ref.title,
+      artist: ref.artist,
+      cover_png_b64: ref.coverPngB64,
+      reference: { provider: 'spicy', trackId: ref.reference.trackId },
+      track: ref.track
+        ? {
+            id: ref.track.id,
+            title: ref.track.title,
+            artists: [...ref.track.artists],
+            album: ref.track.album,
+            duration_ms: ref.track.durationMs,
+            cover_url: ref.track.coverUrl,
+            uri: ref.track.uri,
+          }
+        : null,
+      audio: { path: ref.audioPath, offset_ms: ref.audioOffsetMs },
+      timing_signature: ref.timingSignature,
+      line_count: ref.lineCount,
+      lyrics_kind: ref.lyricsKind,
+      cinematic: safeReferenceCinematic(ref.cinematic),
+      background: safeReferenceBackground(ref.background),
+      editor: safeReferenceEditor(ref.editor),
+    };
+  }
+  // A reference was handled above; desktop projects keep their original round-trip contract.
+  if (isReferenceProject(project)) throw new ProjectError('unsupportedSchema');
   const track = project.track;
   return {
     ...project.extra,
@@ -275,6 +452,6 @@ export function projectToJson(project: ClipProject): JsonObject {
 }
 
 /** The text of a `.marea.json`, indented like the desktop's. */
-export function serializeProject(project: ClipProject): string {
+export function serializeProject(project: StoredProject): string {
   return `${JSON.stringify(projectToJson(project), null, 2)}\n`;
 }

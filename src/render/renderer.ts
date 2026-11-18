@@ -55,7 +55,14 @@ function sameBytes(a: Uint8Array | null | undefined, b: Uint8Array | null | unde
 }
 
 function sameLyrics(a: LyricsWithCredit, b: LyricsWithCredit): boolean {
-  return a === b || (a.lines === b.lines && a.credit === b.credit && a.writers === b.writers);
+  return (
+    a === b ||
+    (a.lines === b.lines &&
+      a.credit === b.credit &&
+      a.writers === b.writers &&
+      a.attribution === b.attribution &&
+      a.delivery === b.delivery)
+  );
 }
 
 /**

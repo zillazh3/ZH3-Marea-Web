@@ -264,9 +264,39 @@
     {m.rangeSummary(editor.first + 1, editor.last + 1, formatTimecode(rangeSpanMs))}
   </div>
 
-  {#if credits.length > 0}
+  {#if lyrics.writers.length > 0}
     <p class="caption credit">
-      {credits.map(([label, text]) => `${label} ${text}`).join(' · ')}
+      {i18n.m.attribution.writtenBy}
+      {lyrics.writers.join(', ')}
+    </p>
+  {/if}
+
+  {#if lyrics.attribution}
+    <p class="caption credit">
+      {i18n.m.attribution.providedBy}
+      {lyrics.attribution.provider}
+      {#if lyrics.attribution.source && lyrics.attribution.source !== lyrics.attribution.provider}
+        · {lyrics.attribution.source}
+      {/if}
+      {#each [['uploader', i18n.m.attribution.uploadedBy], ['maker', i18n.m.attribution.madeBy]] as [role, label] (role)}
+        {@const person =
+          role === 'uploader' ? lyrics.attribution.uploader : lyrics.attribution.maker}
+        {#if person?.name}
+          · {label}
+          {#if person.url && /^https?:\/\//i.test(person.url)}
+            <a href={person.url} target="_blank" rel="noopener noreferrer">{person.name}</a>
+          {:else}
+            {person.name}
+          {/if}
+        {/if}
+      {/each}
+    </p>
+  {:else if credits.length > 0}
+    <p class="caption credit">
+      {credits
+        .filter(([label]) => label !== 'Written by')
+        .map(([label, text]) => `${label} ${text}`)
+        .join(' · ')}
     </p>
   {/if}
 </div>
@@ -438,5 +468,11 @@
 
   .credit {
     padding: var(--space-1) var(--space-2) 0;
+    overflow-wrap: anywhere;
+  }
+
+  .credit a {
+    color: var(--text);
+    text-decoration: underline;
   }
 </style>

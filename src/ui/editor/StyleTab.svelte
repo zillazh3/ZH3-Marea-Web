@@ -15,6 +15,14 @@
   const style = $derived(editor.look.style);
   const params = $derived(editor.look.params);
   const fx = $derived(editor.look.fx);
+  const perWordEnabled = $derived(editor.syncQuality === 'syllable');
+  const perWordNote = $derived(
+    editor.syncQuality === 'static'
+      ? m.wordfxDisabledStatic
+      : editor.syncQuality === 'line'
+        ? m.wordfxDisabledLine
+        : '',
+  );
 
   function setStyle(patch: Partial<typeof style>): void {
     editor.updateLook({ style: { ...style, ...patch } });
@@ -46,7 +54,8 @@
     <div class="toggle-row">
       <span>{m.vib}</span>
       <Switch
-        checked={params.vib}
+        checked={perWordEnabled && params.vib}
+        disabled={!perWordEnabled}
         label={m.vib}
         onchange={(v: boolean) => {
           setParams({ vib: v });
@@ -56,7 +65,8 @@
     <div class="toggle-row">
       <span>{m.emph}</span>
       <Switch
-        checked={params.emph}
+        checked={perWordEnabled && params.emph}
+        disabled={!perWordEnabled}
         label={m.emph}
         onchange={(v: boolean) => {
           setParams({ emph: v });
@@ -167,6 +177,10 @@
     <span class="font-val">{m.fontValue}</span>
   </div>
 
+  {#if perWordNote}
+    <p class="fx-note">{perWordNote}</p>
+  {/if}
+
   {#if preferences.value.wordfxExperimental}
     <div class="fx-section">
       <label class="slider-row">
@@ -175,6 +189,7 @@
           type="range"
           min="0"
           max="150"
+          disabled={!perWordEnabled}
           aria-label={m.fxIntensity}
           value={Math.round(fx.fxIntensity * 100)}
           oninput={(e) => {
@@ -187,7 +202,8 @@
       <div class="toggle-row">
         <span>{m.fxAdaptBg}</span>
         <Switch
-          checked={fx.adaptBg}
+          checked={perWordEnabled && fx.adaptBg}
+          disabled={!perWordEnabled}
           label={m.fxAdaptBg}
           onchange={(v: boolean) => {
             setFx({ adaptBg: v });
@@ -198,7 +214,8 @@
       <div class="toggle-row">
         <span>{m.fxDebug}</span>
         <Switch
-          checked={editor.fxDebug}
+          checked={perWordEnabled && editor.fxDebug}
+          disabled={!perWordEnabled}
           label={m.fxDebug}
           onchange={(v: boolean) => {
             editor.setFxDebug(v);
@@ -282,5 +299,10 @@
     gap: var(--space-2);
     padding-top: var(--space-2);
     border-top: 1px solid var(--border);
+  }
+
+  .fx-note {
+    font-size: var(--fs-xs);
+    color: var(--faint);
   }
 </style>

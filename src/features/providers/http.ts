@@ -17,6 +17,8 @@ export interface GetOptions {
   service: string;
   /** Called with every response, before it is returned (to read rate-limit headers). */
   onResponse?: (response: Response) => void;
+  /** `error` for requests that carry credentials, so a redirect can never forward them. */
+  redirect?: RequestRedirect;
 }
 
 /** Serialized, throttled GET requests: one in flight at a time, at least `minIntervalMs` apart, and a block when a service asks to wait. */
@@ -49,7 +51,7 @@ export class ThrottledFetcher {
 
   private async request(
     url: string,
-    { headers, service, onResponse }: GetOptions,
+    { headers, service, onResponse, redirect }: GetOptions,
   ): Promise<Response> {
     const start = this.now();
     if (start < this.blockedUntil) {
@@ -60,6 +62,7 @@ export class ThrottledFetcher {
       const response = await this.doFetch(url, {
         headers: headers ?? {},
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        ...(redirect ? { redirect } : {}),
       });
       onResponse?.(response);
       return response;

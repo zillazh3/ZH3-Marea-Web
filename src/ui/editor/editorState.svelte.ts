@@ -1,4 +1,4 @@
-import { defaultParams } from '@/engine/params';
+import { defaultParams, type Params } from '@/engine/params';
 import type { FxPlanData, Rgb } from '@/engine/wordfx/fxtypes';
 import { applyAudioFadeOut } from '@/export/audio';
 import {
@@ -15,6 +15,7 @@ import { decodeAudioBytes, slicePaddedSegment, type DecodedAudio } from '@/featu
 import { ExportError } from '@/features/exports/errors';
 import { suggestHooks, type HookSuggestion } from '@/features/hooks/analyze';
 import { demoLyrics } from '@/features/lyrics/demo';
+import { lyricsSyncQuality, type SyncQuality } from '@/features/lyrics/model';
 import type { PresetEntry } from '@/features/presets/builtins';
 import {
   applyPreset,
@@ -40,6 +41,7 @@ import { opfsAvailable, readFile, writeFile } from '@/features/storage/opfs';
 import { presetStore } from '@/features/storage/presets';
 import { projectStore } from '@/features/storage/projects';
 import { PreviewClient } from '@/render/previewClient';
+import type { LyricsWithCredit } from '@/render/scene';
 import { defaultStyle } from '@/render/style';
 import { isCoverSizeAllowed } from '@/shared/imageSize';
 import { describeError } from '../errors';
@@ -136,15 +138,12 @@ export class EditorController {
   thumbUrls = $state.raw<Record<string, string>>({});
   hoverRange = $state.raw<readonly [number, number] | null>(null);
   fxDebug = $state(false);
+  syncQuality = $state<SyncQuality>('syllable');
   exportOptions = $state.raw<EditorExportOptions>(DEFAULT_EXPORT_OPTIONS);
 
   private project: ClipProject | null = null;
   private projectId: string | null = null;
-  private lyricsSpec: {
-    lines: ClipProject['lyrics']['lines'];
-    credit?: string;
-    writers?: readonly string[];
-  } | null = null;
+  private lyricsSpec: LyricsWithCredit | null = null;
   private coverBytes: Uint8Array | null = null;
   private coverPalette: Rgb[] = [];
   private readonly wordfx = new WordfxBridge();
@@ -163,10 +162,13 @@ export class EditorController {
     this.playing = false;
     this.project = project;
     this.projectId = id;
+    this.syncQuality = lyricsSyncQuality(project.lyrics);
     this.lyricsSpec = {
       lines: project.lyrics.lines,
       credit: project.lyrics.credit,
       writers: project.lyrics.writers,
+      ...(project.lyrics.attribution ? { attribution: project.lyrics.attribution } : {}),
+      ...(project.lyrics.delivery ? { delivery: project.lyrics.delivery } : {}),
     };
     this.coverBytes = decodeBase64Bytes(project.coverPngB64);
     this.coverPalette = [];
@@ -267,7 +269,9 @@ export class EditorController {
   }
 
   private buildActiveFxPlan(look: LookState): FxPlanData | null {
-    if (!preferences.value.wordfxExperimental || !this.project) return null;
+    if (!preferences.value.wordfxExperimental || !this.project || this.syncQuality !== 'syllable') {
+      return null;
+    }
     return this.wordfx.buildPlan({
       lyrics: this.project.lyrics,
       title: this.project.title,
@@ -279,17 +283,27 @@ export class EditorController {
     });
   }
 
+  private effectiveParams(params: Params): Params {
+    if (this.syncQuality === 'static') {
+      return { ...params, float: false, vib: false, emph: false, motion: 'clasico' };
+    }
+    if (this.syncQuality === 'line') {
+      return { ...params, vib: false, emph: false };
+    }
+    return params;
+  }
+
   private configureWorker(): void {
     if (!this.client || !this.previewReady || !this.project || !this.lyricsSpec) return;
     const [rangeStartMs, rangeEndMs] = clipRangeMs(this.project, this.first, this.last);
     this.durationMs = Math.max(1, rangeEndMs - rangeStartMs);
-    const activeFx = preferences.value.wordfxExperimental;
+    const activeFx = preferences.value.wordfxExperimental && this.syncQuality === 'syllable';
     this.client.configure({
       lyrics: this.lyricsSpec,
       coverBytes: this.coverBytes,
       demoCoverLabel:
         this.project.title === 'Marea de luz' && this.project.artist === 'Demo · letra original',
-      params: this.look.params,
+      params: this.effectiveParams(this.look.params),
       style: this.look.style,
       rangeStartMs,
       rangeEndMs,
@@ -488,9 +502,10 @@ export class EditorController {
   } {
     if (!this.project) return { results: {}, usedAudio: false };
     const { analysis } = this.wordfx.getAudioFeatures(this.audio);
-    const fxCounts = preferences.value.wordfxExperimental
-      ? this.wordfx.fxCounts(this.project.lyrics)
-      : null;
+    const fxCounts =
+      preferences.value.wordfxExperimental && this.syncQuality === 'syllable'
+        ? this.wordfx.fxCounts(this.project.lyrics)
+        : null;
     const map = suggestHooks(this.project.lyrics, {
       title: this.project.title,
       targetsS,
@@ -770,7 +785,7 @@ export class EditorController {
       lyrics: this.lyricsSpec,
       coverBytes: this.coverBytes,
       demoCoverLabel,
-      params: look.params,
+      params: this.effectiveParams(look.params),
       style: look.style,
       startMs,
       endMs,

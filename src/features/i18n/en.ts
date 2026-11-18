@@ -97,6 +97,7 @@ export const en: Messages = {
         ? `Hide ${String(count)} ${count === 1 ? 'version' : 'versions'}`
         : `Show ${String(count)} more ${count === 1 ? 'version' : 'versions'}`,
     noSyncedLyrics: 'This song has no synced lyrics',
+    providerRole: { primary: 'primary', fallback: 'fallback' },
     fetching: 'Fetching the lyrics…',
     lyricsNotFound: "I couldn't find synced lyrics for that song.",
   },

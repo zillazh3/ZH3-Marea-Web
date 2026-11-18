@@ -5,8 +5,9 @@ export interface TrackQuery {
   artist: string;
   album?: string;
   durationMs?: number;
-  /** Spicy Lyrics identifies tracks by Spotify id. */
+  /** Spicy Lyrics identifies tracks by Spotify id, ISRC, or Apple Music track id. */
   spotifyId?: string;
+  trackId?: string;
 }
 
 export interface LyricsProvider {

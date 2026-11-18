@@ -46,7 +46,9 @@
   }
 </script>
 
-<ScreenHead title={m.nav.library}>
+<ScreenHead title={m.nav.library} />
+
+<div class="filters">
   <Segmented
     label={m.library.filterLabel}
     value={filter}
@@ -55,7 +57,7 @@
       filter = next;
     }}
   />
-</ScreenHead>
+</div>
 
 {#if library.loaded && projects.length === 0 && clips.length === 0}
   {#if filter === 'clips'}
@@ -184,6 +186,12 @@
 {/if}
 
 <style>
+  .filters {
+    display: flex;
+    justify-content: center;
+    margin-bottom: var(--space-5);
+  }
+
   .reminder {
     display: flex;
     align-items: center;

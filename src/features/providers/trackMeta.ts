@@ -3,6 +3,7 @@ import { asArray, asNumber, asString, isRecord } from '@/shared/json';
 import { cleanArtist, cleanTitle } from '@/shared/trackNormalize';
 import type { CoverProvider, CoverQuery } from './cover';
 import { DEEZER_MIN_CONFIDENCE, scoreTrackMatch } from './deezer';
+import { ThrottledFetcher } from './http';
 import type { SpicyTrackIds } from './spicy';
 import type { ParsedTrackIdentifier } from './trackId';
 
@@ -20,6 +21,8 @@ const ITUNES_SEARCH_URL = 'https://itunes.apple.com/search';
 const LRCLIB_SEARCH_URL = 'https://lrclib.net/api/search';
 const LRCLIB_HEADERS = { 'Lrclib-Client': 'ZH3 Marea Web/0.1' };
 const APPLE_ID_RE = /^\d{4,20}$/;
+/** iTunes Search allows about 20 requests a minute, and every visible search row may ask. */
+const itunesSearch = new ThrottledFetcher({ minIntervalMs: 2000 });
 
 function upscaleItunesArt(url: string): string {
   return url.replace(/\/\d+x\d+bb(\.[a-z]+)$/i, '/600x600bb$1');
@@ -281,7 +284,7 @@ export async function fetchCoverBytes(
  */
 export async function findAppleMusicTrackId(
   query: CoverQuery,
-  fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
+  fetchImpl?: typeof fetch,
   signal?: AbortSignal,
 ): Promise<string | null> {
   const cleanedTitle = cleanTitle(query.title, query.artist);
@@ -291,10 +294,10 @@ export async function findAppleMusicTrackId(
 
   try {
     const params = new URLSearchParams({ term, entity: 'song', limit: '5' });
-    const res = await fetchImpl(
-      `${ITUNES_SEARCH_URL}?${params.toString()}`,
-      signal ? { signal } : undefined,
-    );
+    const url = `${ITUNES_SEARCH_URL}?${params.toString()}`;
+    const res = fetchImpl
+      ? await fetchImpl(url, signal ? { signal } : undefined)
+      : await itunesSearch.get(url, { service: 'iTunes' });
     if (!res.ok) return null;
     const raw: unknown = await res.json();
     if (!isRecord(raw)) return null;

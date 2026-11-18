@@ -1,6 +1,7 @@
 <script lang="ts">
   import { SvelteSet } from 'svelte/reactivity';
   import { lyricsSyncQuality, type Lyrics } from '@/features/lyrics/model';
+  import { lyricsProviderLabel } from '@/features/projects/reference';
   import type { CoverMatch } from '@/features/providers/cover';
   import { trackKind, type LrclibTrack } from '@/features/providers/lrclib';
   import { spicyResolvedIds } from '@/features/providers/spicy';
@@ -19,14 +20,18 @@
   import Icon from '../icons/Icon.svelte';
   import { coverProvider, lrclib, spicy } from '../services';
   import { coverEnricher } from '../state/coverEnricher.svelte';
+  import {
+    fallbackResult,
+    lyricsPreview,
+    SYNC_RANK,
+    type LyricsPreviewResult,
+  } from '../state/lyricsPreview.svelte';
   import { spicyKey } from '../state/spicyKey.svelte';
   import SearchResultRow from './SearchResultRow.svelte';
 
   /** Wait for a pause in typing so each keystroke does not become a request. */
   const DEBOUNCE_MS = 350;
   const MIN_QUERY_LENGTH = 2;
-  /** Songs with syllable timing first, then line timing, then the ones without lyrics. */
-  const KIND_RANK = { syllable: 0, line: 1, none: 2 } as const;
 
   interface LrclibItem {
     readonly source: 'lrclib';
@@ -88,9 +93,9 @@
     return groupTrackResults(items, (item) => ({
       title: item.title,
       artist: item.artist,
-      rank: KIND_RANK[item.badgeKind],
+      rank: SYNC_RANK[item.badgeKind],
     }))
-      .sort((a, b) => KIND_RANK[a.primary.badgeKind] - KIND_RANK[b.primary.badgeKind])
+      .sort((a, b) => SYNC_RANK[a.primary.badgeKind] - SYNC_RANK[b.primary.badgeKind])
       .map((group) => ({
         source: 'group',
         key: group.key,
@@ -102,6 +107,7 @@
   $effect(() => {
     const text = query.trim();
     coverEnricher.resetForQuery();
+    lyricsPreview.resetForQuery();
     expandedGroups.clear();
 
     const directId = parseTrackIdentifier(text);
@@ -203,20 +209,35 @@
     else expandedGroups.add(key);
   }
 
-  function requestCover(item: LrclibItem, groupKey: string): void {
-    coverEnricher.requestVisible(
-      {
-        title: item.title,
-        artist: item.artist,
-        ...(item.track.duration > 0 ? { durationSec: Math.round(item.track.duration) } : {}),
-      },
-      groupKey,
-    );
+  /** A Spicy preview is shared by every version of a song, so it only applies where it is no worse than that version's own LRCLIB timing. */
+  function statusFor(
+    preview: LyricsPreviewResult | undefined,
+    lrcBadgeKind: LrclibItem['badgeKind'],
+  ): LyricsPreviewResult {
+    return preview?.provider === 'Spicy Lyrics' &&
+      SYNC_RANK[preview.badgeKind] <= SYNC_RANK[lrcBadgeKind]
+      ? preview
+      : fallbackResult(lrcBadgeKind);
   }
 
-  async function createLrclib(item: LrclibItem): Promise<void> {
+  function requestRow(item: LrclibItem, groupKey: string): void {
+    const coverQuery = {
+      title: item.title,
+      artist: item.artist,
+      ...(item.track.duration > 0 ? { durationSec: Math.round(item.track.duration) } : {}),
+    };
+    const existingCover = coverEnricher.peek(groupKey);
+    lyricsPreview.requestForRow(
+      groupKey,
+      { ...coverQuery, lrcBadgeKind: item.badgeKind },
+      existingCover,
+    );
+    coverEnricher.requestVisible(coverQuery, groupKey);
+  }
+
+  async function createLrclib(item: LrclibItem, prefetchedSpicy?: Lyrics): Promise<void> {
     opening = item.key;
-    await createFromTrack(item.track);
+    await createFromTrack(item.track, prefetchedSpicy);
     opening = null;
   }
 
@@ -265,58 +286,65 @@
           {artist}
           coverUrl={entry.meta?.coverUrl ?? null}
           badgeKind={entry.badgeKind}
+          providerLabel={lyricsProviderLabel(entry.lyrics)}
           disabled={opening !== null}
           opening={opening === entry.key}
           onCreate={() => void createIdentifier(entry)}
         />
       {:else}
         {@const enriched = coverEnricher.peek(entry.key)}
+        {@const preview = lyricsPreview.peek(entry.key)}
+        {@const rowStatus = statusFor(preview, entry.primary.badgeKind)}
         {@const expanded = expandedGroups.has(entry.key)}
         <SearchResultRow
           title={entry.primary.title}
           artist={enriched?.artist ?? entry.primary.artist}
           coverUrl={pickListCover(enriched)}
-          badgeKind={entry.primary.badgeKind}
+          badgeKind={rowStatus.badgeKind}
+          providerLabel={rowStatus.provider}
           disabled={opening !== null ||
-            (entry.primary.badgeKind === 'none' &&
+            (rowStatus.badgeKind === 'none' &&
               (!spicyKey.available || entry.primary.track.instrumental))}
           opening={opening === entry.primary.key}
-          disabledTitle={entry.primary.badgeKind === 'none' &&
+          disabledTitle={rowStatus.badgeKind === 'none' &&
           (!spicyKey.available || entry.primary.track.instrumental)
             ? m.search.noSyncedLyrics
             : undefined}
           moreVersionsCount={entry.variants.length}
           {expanded}
           onVisible={() => {
-            requestCover(entry.primary, entry.key);
+            requestRow(entry.primary, entry.key);
           }}
           onToggleVersions={() => {
             toggleGroup(entry.key);
           }}
-          onCreate={() => void createLrclib(entry.primary)}
+          onCreate={() => void createLrclib(entry.primary, preview?.lyrics)}
         />
         {#if expanded}
           {#each entry.variants as variantItem (variantItem.key)}
             {@const variantKey = matchKey(variantItem.artist, variantItem.title)}
             {@const variantEnriched = coverEnricher.peek(variantKey)}
+            {@const variantPreview = lyricsPreview.peek(variantKey)}
+            {@const variantStatus = statusFor(variantPreview, variantItem.badgeKind)}
             <SearchResultRow
               variant
               title={variantItem.title}
               artist={variantEnriched?.artist ?? variantItem.artist}
               coverUrl={pickListCover(variantEnriched)}
-              badgeKind={variantItem.badgeKind}
+              badgeKind={variantStatus.badgeKind}
+              providerLabel={variantStatus.provider}
               disabled={opening !== null ||
-                (variantItem.badgeKind === 'none' &&
+                (variantStatus.badgeKind === 'none' &&
                   (!spicyKey.available || variantItem.track.instrumental))}
               opening={opening === variantItem.key}
-              disabledTitle={variantItem.badgeKind === 'none' &&
+              disabledTitle={variantStatus.badgeKind === 'none' &&
               (!spicyKey.available || variantItem.track.instrumental)
                 ? m.search.noSyncedLyrics
                 : undefined}
               onVisible={() => {
-                requestCover(variantItem, variantKey);
+                requestRow(variantItem, variantKey);
               }}
-              onCreate={() => void createLrclib(variantItem)}
+              onCreate={() => void createLrclib(variantItem, variantPreview?.lyrics)}
             />
           {/each}
         {/if}

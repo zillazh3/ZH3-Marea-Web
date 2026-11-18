@@ -2,10 +2,11 @@
   interface Props {
     checked: boolean;
     label: string;
+    disabled?: boolean;
     onchange: (checked: boolean) => void;
   }
 
-  const { checked, label, onchange }: Props = $props();
+  const { checked, label, disabled = false, onchange }: Props = $props();
 </script>
 
 <button
@@ -13,8 +14,9 @@
   role="switch"
   aria-checked={checked}
   aria-label={label}
+  {disabled}
   onclick={() => {
-    onchange(!checked);
+    if (!disabled) onchange(!checked);
   }}
 ></button>
 
@@ -40,6 +42,11 @@
     border-radius: 50%;
     background: var(--text);
     transition: transform var(--dur-ui) var(--ease);
+  }
+
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   button[aria-checked='true'] {

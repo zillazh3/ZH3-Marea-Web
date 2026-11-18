@@ -45,10 +45,10 @@ because `api.deezer.com` does not send browser CORS headers:
 | Origin / Route                | Why                                                  | When                                 |
 | ----------------------------- | ---------------------------------------------------- | ------------------------------------ |
 | `https://lrclib.net`          | Lyrics search (title, artist, album, duration)       | Whenever the user searches lyrics    |
-| `https://api.spicylyrics.org` | Syllable lyrics by Spotify, ISRC, or Apple Music id  | Opening links/IDs/reference projects, or testing an override |
-| `/api/deezer/*` → `https://api.deezer.com` | Stateless, no-logging edge-cached proxy for cover art and canonical artist/title | Lazy enrichment of search rows and missing covers |
+| `https://api.spicylyrics.org` | Syllable lyrics by Spotify, ISRC, or Apple Music id (track ids only, never the typed query) | Opening links/IDs/reference projects, testing an override, and checking visible search rows for syllable lyrics |
+| `/api/deezer/*` → `https://api.deezer.com` | Stateless, no-logging edge-cached proxy for cover art, canonical artist/title and the track ISRC | Lazy enrichment of search rows and missing covers |
 | `https://cdn-images.dzcdn.net` | Album covers (shown in Search and downloaded into the project) | On visible enriched search rows and Create clip |
 | `https://open.spotify.com/oembed`, `https://i.scdn.co`, `https://image-cdn-ak.spotifycdn.com` | Public oEmbed title and cover art (no login/App ID) | When pasting a Spotify track link/URI |
-| `https://itunes.apple.com`, `https://*.mzstatic.com` | Public iTunes Lookup metadata and cover art | When pasting or resolving an Apple Music track |
+| `https://itunes.apple.com`, `https://*.mzstatic.com` | Public iTunes Lookup metadata and cover art; Search (artist and title of visible results) to find an Apple Music id | When pasting or resolving an Apple Music track, and for visible search rows without a Deezer ISRC |
 
 The landing and privacy pages contact no third party. The headers that allow these origins are in `public/_headers`.

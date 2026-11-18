@@ -3,6 +3,7 @@ import type {
   Line as EngineLine,
   Lyrics as EngineLyrics,
 } from '@/engine/lyrics';
+import type { LyricsAttribution, LyricsDelivery } from '@/shared/lyricsAttribution';
 
 export type { Syllable } from '@/engine/lyrics';
 
@@ -21,7 +22,12 @@ export interface Line extends EngineLine {
   rawAgent: string;
 }
 
+export type SyncQuality = 'syllable' | 'line' | 'static';
+
 export interface Lyrics extends EngineLyrics {
+  delivery?: LyricsDelivery;
+  attribution?: LyricsAttribution;
+  syncType?: SyncQuality;
   lines: readonly Line[];
   /** Where it came from: `apple_music`, `spicy_lyrics`, `lrclib`... Empty for a file of the user's own. */
   source: string;
@@ -34,6 +40,11 @@ export interface Lyrics extends EngineLyrics {
 /** `syllable` when timing comes per syllable or word; `line` as soon as one line was spread from a single time. */
 export function lyricsKind(lyrics: Pick<Lyrics, 'lines'>): 'syllable' | 'line' {
   return lyrics.lines.some((l) => l.approx) ? 'line' : 'syllable';
+}
+
+export function lyricsSyncQuality(lyrics: Pick<Lyrics, 'lines' | 'syncType'>): SyncQuality {
+  if (lyrics.syncType === 'static') return 'static';
+  return lyricsKind(lyrics);
 }
 
 export function newLine(fields: Pick<Line, 'start' | 'end' | 'syllables'> & Partial<Line>): Line {

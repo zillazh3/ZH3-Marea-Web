@@ -15,6 +15,7 @@ import { TUNING } from '@/engine/tuning';
 import type { FxPlanData } from '@/engine/wordfx/fxtypes';
 import { planInterludeColor, planStrainAt } from '@/engine/wordfx/planLookup';
 import { pyRound } from '@/shared/pycompat';
+import type { LyricsAttribution, LyricsDelivery } from '@/shared/lyricsAttribution';
 import { CoverBackground } from './background';
 import { WordfxRenderCaches } from './wordfx/caches';
 import {
@@ -63,6 +64,8 @@ const WHITE: Rgb = [255, 255, 255];
 export interface LyricsWithCredit extends Lyrics {
   readonly credit?: string;
   readonly writers?: readonly string[];
+  readonly attribution?: LyricsAttribution;
+  readonly delivery?: LyricsDelivery;
 }
 
 export interface StageRect {
@@ -185,7 +188,13 @@ export class Scene {
     this.pStroke.setStrokeCap(ck.StrokeCap.Round);
     this.pStroke.setStrokeJoin(ck.StrokeJoin.Round);
 
-    const credit = style.credit ? creditLines(lyrics.writers ?? [], lyrics.credit ?? '') : [];
+    const baseCredit = lyrics.credit ?? '';
+    const isSpicy = lyrics.delivery?.provider === 'spicy';
+    const spicyCredit =
+      isSpicy && baseCredit && !baseCredit.includes('Spicy Lyrics')
+        ? `Spicy Lyrics · ${baseCredit}`
+        : baseCredit || (isSpicy ? (lyrics.attribution?.provider ?? 'Spicy Lyrics') : '');
+    const credit = style.credit || isSpicy ? creditLines(lyrics.writers ?? [], spicyCredit) : [];
     const availCredit = stageW - 1.0 * this.size - 0.15 * stageW;
     this.creditLayout = layoutCredit(credit, fonts, this.size, availCredit);
 

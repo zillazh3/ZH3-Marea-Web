@@ -6,6 +6,7 @@ import { at } from '@/shared/indexed';
 import { ProjectError, type ProjectErrorCode } from '@/features/projects/errors';
 import {
   parseProjectText,
+  parseStoredProjectText,
   projectToJson,
   readProject,
   serializeProject,
@@ -25,14 +26,33 @@ const bg0 = (d: JsonObject): JsonObject => at(at(lines(d), 2).bg as JsonObject[]
 
 describe('.marea.json written by the desktop', () => {
   for (const name of ['demo.marea.json', 'rich.marea.json']) {
-    it(`${name} survives a round trip unchanged`, () => {
+    const referenceOnly = name === 'rich.marea.json';
+    it(`${name} ${referenceOnly ? 'exports a reference without Spicy lyrics' : 'survives a round trip unchanged'}`, () => {
       const raw = load(name);
-      expect(projectToJson(readProject(raw))).toEqual(raw);
+      const out = projectToJson(readProject(raw));
+      if (referenceOnly) {
+        expect(out.schema).toBe('marea.web-reference');
+        expect(out).not.toHaveProperty('lyrics');
+        expect(out).toMatchObject({
+          title: raw.title,
+          artist: raw.artist,
+          cover_png_b64: raw.cover_png_b64,
+          track: raw.track,
+          audio: raw.audio,
+        });
+        expect(out.editor).toMatchObject({ first: 2, last: 6, style: 'bajamar', preset: 'Marea' });
+      } else expect(out).toEqual(raw);
     });
 
-    it(`${name} survives text serialization`, () => {
+    it(`${name} ${referenceOnly ? 'serializes as a reference that can be reopened separately' : 'survives text serialization'}`, () => {
       const raw = load(name);
-      expect(JSON.parse(serializeProject(parseProjectText(JSON.stringify(raw))))).toEqual(raw);
+      const text = serializeProject(parseProjectText(JSON.stringify(raw)));
+      if (referenceOnly) {
+        const out = JSON.parse(text) as JsonObject;
+        expect(out.schema).toBe('marea.web-reference');
+        expect(out).not.toHaveProperty('lyrics');
+        expect(projectToJson(parseStoredProjectText(text))).toEqual(out);
+      } else expect(JSON.parse(text)).toEqual(raw);
     });
   }
 

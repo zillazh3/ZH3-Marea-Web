@@ -1,5 +1,10 @@
 import { lyricsKind } from '@/features/lyrics/model';
 import type { ClipProject } from '@/features/projects/project';
+import {
+  isReferenceOnly,
+  isReferenceProject,
+  type StoredProject,
+} from '@/features/projects/reference';
 import { crc32Utf8 } from '@/shared/pycompat';
 
 /** Number of placeholder cover palettes in the design tokens. */
@@ -34,16 +39,19 @@ export function toneFor(title: string, artist: string): number {
   return crc32Utf8(`${title}|${artist}`) % COVER_TONES;
 }
 
-export function projectMeta(project: ClipProject, id: string, updatedAt: number): ProjectMeta {
-  const texts = project.lyrics.lines.map(lineText).filter((t) => t !== '');
+export function projectMeta(project: StoredProject, id: string, updatedAt: number): ProjectMeta {
+  const texts =
+    isReferenceProject(project) || isReferenceOnly(project)
+      ? []
+      : project.lyrics.lines.map(lineText).filter((t) => t !== '');
   const start = Math.min(2, Math.max(0, texts.length - PREVIEW_LINES));
   return {
     id,
     title: project.title,
     artist: project.artist,
     updatedAt,
-    kind: lyricsKind(project.lyrics),
-    lineCount: project.lyrics.lines.length,
+    kind: isReferenceProject(project) ? project.lyricsKind : lyricsKind(project.lyrics),
+    lineCount: isReferenceProject(project) ? project.lineCount : project.lyrics.lines.length,
     tone: toneFor(project.title, project.artist),
     preview: texts.slice(start, start + PREVIEW_LINES),
   };

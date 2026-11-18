@@ -1,7 +1,9 @@
 <script lang="ts">
+  import type { LyricsProviderLabel } from '@/features/projects/reference';
   import { toneFor } from '@/features/storage/meta';
   import Badge from '../components/Badge.svelte';
   import Button from '../components/Button.svelte';
+  import ProviderPill from '../components/ProviderPill.svelte';
   import { i18n } from '../i18n.svelte';
   import Cover from '../shell/Cover.svelte';
 
@@ -10,6 +12,7 @@
     readonly artist: string;
     readonly coverUrl: string | null;
     readonly badgeKind: 'syllable' | 'line' | 'static' | 'none';
+    readonly providerLabel?: LyricsProviderLabel | undefined;
     readonly disabled: boolean;
     readonly opening: boolean;
     readonly disabledTitle?: string | undefined;
@@ -26,6 +29,7 @@
     artist,
     coverUrl,
     badgeKind,
+    providerLabel,
     disabled,
     opening,
     disabledTitle,
@@ -99,7 +103,10 @@
       {/if}
     </div>
   </div>
-  <Badge kind={badgeKind} label={m.search.kind[badgeKind]} />
+  <div class="status">
+    {#if providerLabel}<ProviderPill provider={providerLabel} />{/if}
+    <Badge kind={badgeKind} label={m.search.kind[badgeKind]} />
+  </div>
   <Button {disabled} title={disabledTitle} onclick={onCreate}>
     {opening ? m.search.fetching : m.search.createClip}
   </Button>
@@ -200,13 +207,24 @@
     border-color: var(--accent-icon);
   }
 
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: none;
+  }
+
+  /* Narrow screens keep the provider and sync badges, on their own line under the title. */
   @media (max-width: 760px) {
     .result {
       grid-template-columns: 48px minmax(0, 1fr) auto;
+      row-gap: var(--space-1);
     }
 
-    .result :global(.badge) {
-      display: none;
+    .status {
+      grid-column: 2 / -1;
+      grid-row: 2;
+      flex-wrap: wrap;
     }
   }
 </style>

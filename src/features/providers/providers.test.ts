@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newLine, newLyrics, type Lyrics } from '@/features/lyrics/model';
 import { MemoryCache } from './cache';
 import { ChainProvider } from './chain';
 import { ProviderError } from './errors';
 import { ThrottledFetcher } from './http';
 import { LrclibProvider } from './lrclib';
-import { SpicyLyricsProvider } from './spicy';
+import { SpicyLyricsProvider, spicyStaticToLyrics, spicyToLyrics } from './spicy';
 import type { LyricsProvider, TrackQuery } from './types';
 
 interface Call {
@@ -124,7 +124,7 @@ describe('LrclibProvider', () => {
     expect(missing.calls).toHaveLength(callsAfterMiss);
   });
 
-  it('expires a cached miss after a day but keeps a found lyric for a month', async () => {
+  it('expires a cached miss after a day and keeps a found lyric for seven days', async () => {
     const cache = new MemoryCache();
     let now = 0;
     const script = scripted((url) => (url.includes('/get') ? json(LRC_TRACK) : json([])));
@@ -134,10 +134,10 @@ describe('LrclibProvider', () => {
       now: () => now,
     });
     await provider.fetch(QUERY);
-    now = 29 * 86_400_000;
+    now = 6 * 86_400_000;
     await provider.fetch(QUERY);
     expect(script.calls).toHaveLength(1);
-    now = 31 * 86_400_000;
+    now = 8 * 86_400_000;
     await provider.fetch(QUERY);
     expect(script.calls).toHaveLength(2);
   });
@@ -209,20 +209,56 @@ const SPICY_BODY = {
 
 describe('SpicyLyricsProvider', () => {
   const query: TrackQuery = { ...QUERY, spotifyId: SPOTIFY_ID };
+  beforeEach(() => vi.stubEnv('VITE_SPICY_LYRICS_PK', ''));
+  afterEach(() => vi.unstubAllEnvs());
 
-  it('does nothing without a key or without a Spotify track id', async () => {
+  it('keeps structured community credits safe without changing the legacy credit', () => {
+    const parsed = spicyToLyrics({
+      Body: {
+        ...SPICY_BODY.Body,
+        source: 'spicy_lyrics',
+        UploadAttribution: {
+          Uploader: { username: 'up\u200bloader', url: 'https://example.com/uploader' },
+          Maker: { username: 'maker', url: 'javascript:alert(1)' },
+        },
+      },
+    });
+    expect(parsed?.credit).toBe('Spicy Lyrics · uploaded by uploader, made by maker');
+    expect(parsed?.attribution).toEqual({
+      provider: 'Spicy Lyrics',
+      source: 'Spicy Lyrics',
+      uploader: { name: 'uploader', url: 'https://example.com/uploader' },
+      maker: { name: 'maker' },
+    });
+    expect(parsed?.delivery).toBeUndefined();
+  });
+
+  it('treats an inherited property name as an unknown source and only links https profiles', () => {
+    const inherited = spicyToLyrics({ Body: { ...SPICY_BODY.Body, source: 'constructor' } });
+    expect(inherited?.credit).toBe('Spicy Lyrics');
+    expect(inherited?.attribution).toEqual({ provider: 'Spicy Lyrics' });
+
+    const insecure = spicyToLyrics({
+      Body: {
+        ...SPICY_BODY.Body,
+        source: 'spicy_lyrics',
+        UploadAttribution: { Uploader: { username: 'up', url: 'http://example.com/u' } },
+      },
+    });
+    expect(insecure?.attribution?.uploader).toEqual({ name: 'up' });
+  });
+
+  it('reports a missing key for a known track and skips unknown Spotify track ids', async () => {
     const script = scripted(() => json(SPICY_BODY));
     const noKey = new SpicyLyricsProvider({
       key: () => '  ',
-      cache: new MemoryCache(),
       fetcher: fetcher(script).fetcher,
     });
     const noId = new SpicyLyricsProvider({
       key: () => 'sl_pk_x',
-      cache: new MemoryCache(),
       fetcher: fetcher(script).fetcher,
     });
-    expect(await noKey.fetch(query)).toBeNull();
+    await expect(noKey.fetch(query)).rejects.toMatchObject({ code: 'spicyKeyMissing' });
     expect(await noId.fetch(QUERY)).toBeNull();
     expect(await noId.fetch({ ...QUERY, spotifyId: 'short' })).toBeNull();
     expect(script.calls).toHaveLength(0);
@@ -233,11 +269,12 @@ describe('SpicyLyricsProvider', () => {
     let key = 'sl_pk_one';
     const provider = new SpicyLyricsProvider({
       key: () => key,
-      cache: new MemoryCache(),
       fetcher: fetcher(script).fetcher,
     });
     const lyrics = await provider.fetch(query);
     expect(lyrics?.credit).toBe('Apple Music');
+    expect(lyrics?.delivery).toEqual({ provider: 'spicy', trackId: SPOTIFY_ID });
+    expect(lyrics?.attribution).toEqual({ provider: 'Spicy Lyrics', source: 'Apple Music' });
     expect(script.calls[0]?.headers.Authorization).toBe('Bearer sl_pk_one');
     key = 'sl_pk_two';
     await provider.fetch({ ...query, spotifyId: 'AAAAAAAAAAAAAAAAAAAAAA' });
@@ -247,16 +284,14 @@ describe('SpicyLyricsProvider', () => {
   it('explains a rejected key and reports a wait, blocking further requests', async () => {
     const rejected = scripted(() => json({}, 401));
     const p1 = new SpicyLyricsProvider({
-      key: () => 'k',
-      cache: new MemoryCache(),
+      key: () => 'sl_pk_test',
       fetcher: fetcher(rejected).fetcher,
     });
     await expect(p1.fetch(query)).rejects.toMatchObject({ code: 'spicyKeyRejected' });
 
     const limited = scripted(() => json({}, 429, { 'retry-after': '20' }));
     const p2 = new SpicyLyricsProvider({
-      key: () => 'k',
-      cache: new MemoryCache(),
+      key: () => 'sl_pk_test',
       fetcher: fetcher(limited).fetcher,
     });
     await expect(p2.fetch(query)).rejects.toMatchObject({ code: 'wait', seconds: 20 });
@@ -267,17 +302,58 @@ describe('SpicyLyricsProvider', () => {
   it('checks a key against a probe track and treats 404 as accepted', async () => {
     const ok = scripted(() => json({}, 404));
     const provider = new SpicyLyricsProvider({
-      key: () => 'k',
-      cache: new MemoryCache(),
+      key: () => 'sl_pk_test',
       fetcher: fetcher(ok).fetcher,
     });
     await expect(provider.checkKey()).resolves.toBeUndefined();
     const none = new SpicyLyricsProvider({
       key: () => '',
-      cache: new MemoryCache(),
       fetcher: fetcher(ok).fetcher,
     });
     await expect(none.checkKey()).rejects.toMatchObject({ code: 'spicyKeyMissing' });
+  });
+
+  it('accepts ISRCs and Apple Music IDs, normalizes top-level v1 responses, and falls back to static', async () => {
+    const isrcScript = scripted(() =>
+      json({
+        id: SPOTIFY_ID,
+        ids: { spotify: SPOTIFY_ID, isrc: 'USRC17607839' },
+        type: 'Syllable',
+        source: 'apple_music',
+        content: [{ Lead: { Syllables: [{ Text: 'hi', StartTime: 1, EndTime: 2 }] } }],
+      }),
+    );
+    const provider = new SpicyLyricsProvider({
+      key: () => 'sl_pk_test',
+      fetcher: fetcher(isrcScript).fetcher,
+    });
+    const fromIsrc = await provider.fetch({ title: '', artist: '', trackId: 'USRC17607839' });
+    expect(isrcScript.calls[0]?.url).toContain('/v1/lyrics/USRC17607839');
+    expect(fromIsrc?.delivery).toEqual({ provider: 'spicy', trackId: SPOTIFY_ID });
+
+    const staticRaw = {
+      id: SPOTIFY_ID,
+      type: 'Static',
+      source: 'spotify',
+      content: [{ Text: 'First static line' }, { Text: 'Second static line' }],
+    };
+    expect(spicyToLyrics(staticRaw)).toBeNull();
+    const staticLyrics = spicyStaticToLyrics(staticRaw);
+    expect(staticLyrics?.syncType).toBe('static');
+    expect(staticLyrics?.lines).toHaveLength(2);
+
+    const staticScript = scripted(() => json(staticRaw));
+    const staticProvider = new SpicyLyricsProvider({
+      key: () => 'sl_pk_test',
+      fetcher: fetcher(staticScript).fetcher,
+    });
+    const fetchedStatic = await staticProvider.fetch({
+      title: '',
+      artist: '',
+      trackId: '1440857781',
+    });
+    expect(fetchedStatic?.syncType).toBe('static');
+    expect(fetchedStatic?.delivery).toEqual({ provider: 'spicy', trackId: SPOTIFY_ID });
   });
 });
 
@@ -305,9 +381,17 @@ describe('ChainProvider', () => {
     expect((await chain.fetch(QUERY))?.credit).toBe('syllable');
   });
 
-  it('keeps the first line-timed result when nobody has syllables', async () => {
+  it('keeps the first line-timed result when nobody has syllables, and prefers line over static', async () => {
+    const staticFallback: Lyrics = newLyrics(
+      [newLine({ start: 0, end: 3000, syllables: [], approx: true })],
+      { credit: 'static', syncType: 'static' },
+    );
     const chain = new ChainProvider([answers(null), answers(byLine), answers(byLine)]);
     expect((await chain.fetch(QUERY))?.credit).toBe('line');
+    const preferLine = new ChainProvider([answers(staticFallback), answers(byLine)]);
+    expect((await preferLine.fetch(QUERY))?.credit).toBe('line');
+    const keepStatic = new ChainProvider([answers(staticFallback), answers(null)]);
+    expect((await keepStatic.fetch(QUERY))?.credit).toBe('static');
   });
 
   it('survives a failing provider, and rethrows the error only when nobody answered', async () => {
@@ -319,5 +403,13 @@ describe('ChainProvider', () => {
       failure,
     );
     expect(await new ChainProvider([answers(null)]).fetch(QUERY)).toBeNull();
+  });
+
+  it('reports a failure even when a later provider supplies lyrics', async () => {
+    const failure = new ProviderError('wait', 'Spicy Lyrics', 20);
+    const onFailure = vi.fn();
+    const chain = new ChainProvider([answers(failure), answers(byLine)], { onFailure });
+    expect(await chain.fetch(QUERY)).toBe(byLine);
+    expect(onFailure).toHaveBeenCalledWith(failure);
   });
 });

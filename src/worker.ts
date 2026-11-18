@@ -25,6 +25,8 @@ const MAX_LIMIT = 10;
 const HIT_TTL_SECONDS = 7 * 86_400;
 const MISS_TTL_SECONDS = 3600;
 const UPSTREAM_TIMEOUT_MS = 8000;
+/** Worker responses do not get the `_headers` rules, so JSON must not be sniffed as anything else. */
+const NOSNIFF = { 'X-Content-Type-Options': 'nosniff' };
 
 function allowedOriginFor(request: Request, env: WorkerEnv): string | null {
   const origin = request.headers.get('Origin');
@@ -49,7 +51,7 @@ function corsHeaders(allowedOrigin: string | null): Record<string, string> {
 function jsonError(status: number, error: string, headers: Record<string, string>): Response {
   return new Response(JSON.stringify({ error }), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...NOSNIFF, ...headers },
   });
 }
 
@@ -163,6 +165,7 @@ export async function handleDeezerProxy(
   const cacheHeaders = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': `public, max-age=${String(ttl)}`,
+    ...NOSNIFF,
   };
 
   if (edgeCache && (upstreamRes.ok || upstreamRes.status === 404)) {

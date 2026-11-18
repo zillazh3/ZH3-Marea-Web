@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { lyricsKind } from '@/features/lyrics/model';
+  import { lyricsSyncQuality } from '@/features/lyrics/model';
+  import { lyricsProviderLabel } from '@/features/projects/reference';
   import Badge from '../components/Badge.svelte';
   import Button from '../components/Button.svelte';
   import Empty from '../components/Empty.svelte';
+  import ProviderPill from '../components/ProviderPill.svelte';
   import ScreenHead from '../components/ScreenHead.svelte';
   import AudioTab from '../editor/AudioTab.svelte';
   import BackgroundTab from '../editor/BackgroundTab.svelte';
@@ -24,7 +26,8 @@
 
   const m = $derived(i18n.m);
   const project = $derived(session.project);
-  const kind = $derived(project ? lyricsKind(project.lyrics) : null);
+  const kind = $derived(project ? lyricsSyncQuality(project.lyrics) : null);
+  const providerLabel = $derived(project ? lyricsProviderLabel(project.lyrics) : undefined);
   const editor = new EditorController();
 
   let activeTab = $state<EditorTab>('style');
@@ -69,7 +72,13 @@
   <div class="song-head">
     <h2>{project.title || m.editor.untitled}</h2>
     {#if project.artist}<span class="artist">{project.artist}</span>{/if}
+    {#if providerLabel}<ProviderPill provider={providerLabel} />{/if}
     <Badge {kind} label={m.search.kind[kind]} />
+    {#if kind === 'line'}
+      <span class="sync-note">{m.editor.lineFallbackNote}</span>
+    {:else if kind === 'static'}
+      <span class="sync-note">{m.editor.staticFallbackNote}</span>
+    {/if}
   </div>
 
   <div class="editor">
@@ -157,6 +166,11 @@
   .artist {
     font-size: var(--fs-sm);
     color: var(--muted);
+  }
+
+  .sync-note {
+    font-size: var(--fs-xs);
+    color: var(--faint);
   }
 
   .editor {

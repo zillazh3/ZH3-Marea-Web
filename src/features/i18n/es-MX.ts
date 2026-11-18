@@ -98,6 +98,7 @@ export const esMX = {
         ? `Ocultar ${String(count)} ${count === 1 ? 'versión' : 'versiones'}`
         : `Mostrar ${String(count)} ${count === 1 ? 'versión más' : 'versiones más'}`,
     noSyncedLyrics: 'Esta canción no tiene letra sincronizada',
+    providerRole: { primary: 'principal', fallback: 'respaldo' },
     fetching: 'Buscando la letra…',
     lyricsNotFound: 'No encontré letra sincronizada para esa canción.',
   },

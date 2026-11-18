@@ -9,23 +9,16 @@ import {
 import { spread } from '@/features/lyrics/timing';
 import { asArray, asString, isRecord, type JsonObject } from '@/shared/json';
 import { pyRound } from '@/shared/pycompat';
-import { DAY_MS, readCached, writeCached, type JsonCache, type Ttl } from './cache';
-import { ProviderError } from './errors';
-import { ThrottledFetcher } from './http';
+import type { CreditPerson, LyricsAttribution } from '@/shared/lyricsAttribution';
+import { SpicyLyricsClient, type SpicyClientOptions } from './spicyLyricsClient';
+import { isValidSpicyTrackId, SPOTIFY_ID_RE } from './trackId';
 import type { LyricsProvider, TrackQuery } from './types';
 
-// Spicy Lyrics (developer API): lyrics with real syllables, from Apple Music or the community, by Spotify track id.
-// GET /v1/lyrics/{id} with `Authorization: Bearer sl_pk_...`. `Body.Type` is Syllable | Line | Static, `Body.source` is
+// Spicy Lyrics (developer API): lyrics with real syllables, from Apple Music or the community, by Spotify id, ISRC, or Apple Music id.
+// GET /v1/lyrics/{id} with `Authorization: Bearer sl_pk_...`. `Type`/`type` is Syllable | Line | Static, `source` is
 // apple_music | spicy_lyrics | spotify, and times come in seconds. Every response must show its credit.
 
-const BASE = 'https://api.spicylyrics.org/v1';
-const SERVICE = 'Spicy Lyrics';
-/** A found lyric is reused for a week (the API allows up to 30 days). */
-const TTL: Ttl = { foundMs: 7 * DAY_MS, missMs: DAY_MS };
-const MIN_INTERVAL_MS = 250;
-/** Any track with lyrics: used to check that a key is accepted. */
-const PROBE_ID = '7KNmIjcmGJIBrhP2s5Vioe';
-const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
+const STATIC_LINE_MS = 3000;
 const SOURCES: Record<string, string> = {
   apple_music: 'Apple Music',
   spicy_lyrics: 'Spicy Lyrics',
@@ -34,7 +27,6 @@ const SOURCES: Record<string, string> = {
 /** Names are written by third parties (real data has "makers" of 100+ characters): capped for display. */
 const NAME_MAX = 32;
 const WRITERS_MAX = 12;
-const DEFAULT_WAIT_S = 10;
 
 function ms(seconds: unknown): number {
   const usable =
@@ -136,6 +128,11 @@ function name(raw: unknown): string {
   return chars.length <= NAME_MAX ? printable : `${chars.slice(0, NAME_MAX - 1).join('')}…`;
 }
 
+/** `source` comes from the network: a key like `constructor` must not resolve to an inherited property. */
+function sourceLabel(source: string): string | undefined {
+  return Object.hasOwn(SOURCES, source) ? SOURCES[source] : undefined;
+}
+
 function credit(body: JsonObject): string {
   const source = asString(body.source);
   if (source === 'spicy_lyrics') {
@@ -152,18 +149,148 @@ function credit(body: JsonObject): string {
     ].filter(Boolean);
     return `Spicy Lyrics${parts.length > 0 ? ` · ${parts.join(', ')}` : ''}`;
   }
-  return SOURCES[source] ?? 'Spicy Lyrics';
+  return sourceLabel(source) ?? 'Spicy Lyrics';
+}
+
+function attribution(body: JsonObject): LyricsAttribution {
+  const out: { provider: string; source?: string; uploader?: CreditPerson; maker?: CreditPerson } =
+    { provider: 'Spicy Lyrics' };
+  const source = sourceLabel(asString(body.source));
+  if (source) out.source = source;
+  if (body.source !== 'spicy_lyrics' || !isRecord(body.UploadAttribution)) return out;
+  for (const [field, target] of [
+    ['Uploader', 'uploader'],
+    ['Maker', 'maker'],
+  ] as const) {
+    const entry = body.UploadAttribution[field];
+    if (!isRecord(entry)) continue;
+    const displayName = name(entry.username);
+    if (!displayName) continue;
+    const person: { name: string; url?: string } = { name: displayName };
+    try {
+      const url = new URL(asString(entry.url));
+      if (url.protocol === 'https:' && !url.username && !url.password) person.url = url.href;
+    } catch {
+      // A name remains a valid credit when its optional profile URL is malformed.
+    }
+    out[target] = person;
+  }
+  return out;
 }
 
 function writers(body: JsonObject): string[] {
   const raw = body.SongWriters;
-  return Array.isArray(raw) ? raw.slice(0, WRITERS_MAX).map(name).filter(Boolean) : [];
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, WRITERS_MAX)
+    .map((entry) => name(isRecord(entry) ? (entry.name ?? entry.username) : entry))
+    .filter(Boolean);
+}
+
+function extractBody(raw: unknown): JsonObject | null {
+  if (!isRecord(raw)) return null;
+  if ('Body' in raw) return isRecord(raw.Body) ? raw.Body : null;
+  const rawType = raw.Type ?? raw.type;
+  if (typeof rawType !== 'string') return null;
+  return {
+    Type: rawType,
+    source: raw.source,
+    Content: raw.Content ?? raw.content ?? raw.lines,
+    UploadAttribution: raw.UploadAttribution ?? raw.uploadAttribution,
+    SongWriters: raw.SongWriters ?? raw.songWriters ?? raw.writers,
+  };
+}
+
+export interface SpicyTrackIds {
+  readonly spotify?: string;
+  readonly appleMusic?: string;
+  readonly isrc?: string;
+}
+
+const resolvedIdsMap = new WeakMap<Lyrics, SpicyTrackIds>();
+
+export function spicyResolvedIds(lyrics: Lyrics): SpicyTrackIds | undefined {
+  return resolvedIdsMap.get(lyrics);
+}
+
+function extractResolvedIds(raw: unknown, fallback: string): SpicyTrackIds {
+  const out: { spotify?: string; appleMusic?: string; isrc?: string } = {};
+  const spotify = resolvedSpotifyId(raw, SPOTIFY_ID_RE.test(fallback) ? fallback : '');
+  if (SPOTIFY_ID_RE.test(spotify)) out.spotify = spotify;
+  const idsObj =
+    isRecord(raw) && isRecord(raw.ids)
+      ? raw.ids
+      : isRecord(raw) && isRecord(raw.Body) && isRecord(raw.Body.ids)
+        ? raw.Body.ids
+        : null;
+  if (idsObj) {
+    const am = asString(
+      idsObj.appleMusic ?? idsObj.apple_music ?? idsObj.AppleMusic ?? idsObj.apple ?? idsObj.itunes,
+    ).trim();
+    if (/^\d{4,20}$/.test(am)) out.appleMusic = am;
+    const isrc = asString(idsObj.isrc ?? idsObj.ISRC)
+      .trim()
+      .toUpperCase();
+    if (/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(isrc)) out.isrc = isrc;
+  }
+  return out;
+}
+
+function resolvedSpotifyId(raw: unknown, fallback: string): string {
+  if (!isRecord(raw)) return fallback;
+  const direct = asString(raw.id).trim();
+  if (SPOTIFY_ID_RE.test(direct)) return direct;
+  const ids = isRecord(raw.ids) ? raw.ids : null;
+  const fromIds = ids ? asString(ids.spotify).trim() : '';
+  if (SPOTIFY_ID_RE.test(fromIds)) return fromIds;
+  return fallback;
+}
+
+function staticText(item: JsonObject): string {
+  const direct = asString(item.Text ?? item.text)
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ');
+  if (direct) return direct;
+  if (isRecord(item.Lead)) {
+    return asArray(item.Lead.Syllables)
+      .filter(isRecord)
+      .map((s) => asString(s.Text ?? s.text).trim())
+      .filter(Boolean)
+      .join(' ');
+  }
+  return '';
+}
+
+/** Untimed static lyrics fallback, used when no synced lyrics exist for the track. */
+export function spicyStaticToLyrics(raw: unknown): Lyrics | null {
+  const body = extractBody(raw);
+  if (body?.Type !== 'Static') return null;
+  const texts = asArray(body.Content).filter(isRecord).map(staticText).filter(Boolean);
+  if (texts.length === 0) return null;
+  const lines = texts.map((text, index) => {
+    const start = index * STATIC_LINE_MS;
+    const end = start + STATIC_LINE_MS;
+    return newLine({
+      start,
+      end,
+      syllables: spread(text, start, end),
+      approx: true,
+    });
+  });
+  return newLyrics(lines, {
+    syncType: 'static',
+    source: asString(body.source),
+    credit: credit(body),
+    attribution: attribution(body),
+    writers: writers(body),
+  });
 }
 
 /** Response of the API as lyrics; null for no usable timing (a `Static` lyric has none, so LRCLIB may do better). */
 export function spicyToLyrics(raw: unknown): Lyrics | null {
-  const body = isRecord(raw) ? raw.Body : null;
-  if (!isRecord(body) || (body.Type !== 'Syllable' && body.Type !== 'Line')) return null;
+  const body = extractBody(raw);
+  if (!body || (body.Type !== 'Syllable' && body.Type !== 'Line')) return null;
   const items = asArray(body.Content).filter(isRecord);
   const lines: Line[] = [];
   items.forEach((item, n) => {
@@ -183,90 +310,38 @@ export function spicyToLyrics(raw: unknown): Lyrics | null {
   return newLyrics(lines, {
     source: asString(body.source),
     credit: credit(body),
+    attribution: attribution(body),
     writers: writers(body),
   });
 }
 
-export interface SpicyOptions {
-  /** Read on every request, so a key changed in Ajustes applies without reloading. */
-  key: () => string;
-  cache: JsonCache;
-  fetcher?: ThrottledFetcher;
-  now?: () => number;
+export interface SpicyOptions extends SpicyClientOptions {
+  client?: SpicyLyricsClient;
 }
 
 export class SpicyLyricsProvider implements LyricsProvider {
-  private readonly key: () => string;
-  private readonly cache: JsonCache;
-  private readonly fetcher: ThrottledFetcher;
-  private readonly now: () => number;
+  private readonly client: SpicyLyricsClient;
 
-  constructor(options: SpicyOptions) {
-    this.key = options.key;
-    this.cache = options.cache;
-    this.now = options.now ?? (() => Date.now());
-    this.fetcher = options.fetcher ?? new ThrottledFetcher({ minIntervalMs: MIN_INTERVAL_MS });
+  constructor(options: SpicyOptions = {}) {
+    this.client = options.client ?? new SpicyLyricsClient(options);
   }
 
   async fetch(query: TrackQuery): Promise<Lyrics | null> {
-    const key = this.key().trim();
-    if (!key || !SPOTIFY_ID.test(query.spotifyId ?? '')) return null; // nothing to ask without a key or a track id
-    const raw = await this.lookup(query.spotifyId ?? '', key);
-    return raw ? spicyToLyrics(raw) : null;
+    const trackId = (query.spotifyId ?? query.trackId ?? '').trim();
+    if (!isValidSpicyTrackId(trackId)) return null;
+    const raw = await this.client.fetch(trackId);
+    if (!raw) return null;
+    const lyrics = spicyToLyrics(raw) ?? spicyStaticToLyrics(raw);
+    if (lyrics) {
+      const ids = extractResolvedIds(raw, trackId);
+      lyrics.delivery = { provider: 'spicy', trackId: ids.spotify ?? trackId };
+      resolvedIdsMap.set(lyrics, ids);
+    }
+    return lyrics;
   }
 
   /** Asks for a known track to see whether the key is accepted. Throws `spicyKeyRejected` if it is not. */
   async checkKey(): Promise<void> {
-    const key = this.key().trim();
-    if (!key) throw new ProviderError('spicyKeyMissing', SERVICE);
-    await this.get(PROBE_ID, key); // 200 and 404 both mean the key passed
-  }
-
-  private async get(trackId: string, key: string): Promise<Response> {
-    const response = await this.fetcher.get(`${BASE}/lyrics/${trackId}`, {
-      headers: { Authorization: `Bearer ${key}` },
-      service: SERVICE,
-      onResponse: (r) => {
-        this.noteLimits(r);
-      },
-    });
-    if (response.status === 429)
-      throw new ProviderError('wait', SERVICE, this.waitSeconds(response));
-    if (response.status === 401 || response.status === 403)
-      throw new ProviderError('spicyKeyRejected', SERVICE);
-    if (response.status >= 500) throw new ProviderError('busy', SERVICE);
-    return response;
-  }
-
-  private waitSeconds(response: Response): number {
-    for (const header of ['retry-after', 'ratelimit-reset']) {
-      const value = Number(response.headers.get(header));
-      if (response.headers.has(header) && Number.isFinite(value)) return Math.max(1, value);
-    }
-    return DEFAULT_WAIT_S;
-  }
-
-  /** The server says how many requests are left in the window; when none are, stop asking until it renews. */
-  private noteLimits(response: Response): void {
-    if (response.status === 429 || response.headers.get('ratelimit-remaining') === '0') {
-      this.fetcher.blockFor(this.waitSeconds(response));
-    }
-  }
-
-  private async lookup(trackId: string, key: string): Promise<unknown> {
-    const cacheKey = `spicy|${trackId}`;
-    const cached = await readCached(this.cache, cacheKey, TTL, this.now);
-    if (cached.hit) return cached.data;
-    const response = await this.get(trackId, key);
-    let raw: unknown = null;
-    if (response.status === 200) {
-      try {
-        raw = await response.json();
-      } catch {
-        raw = null; // not JSON: the same as no lyrics
-      }
-    }
-    await writeCached(this.cache, cacheKey, raw, this.now);
-    return raw;
+    await this.client.checkKey();
   }
 }

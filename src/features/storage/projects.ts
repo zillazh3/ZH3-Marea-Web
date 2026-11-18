@@ -1,5 +1,5 @@
-import { projectToJson, readProject } from '@/features/projects/file';
-import type { ClipProject } from '@/features/projects/project';
+import { projectToJson, readStoredProject } from '@/features/projects/file';
+import type { StoredProject } from '@/features/projects/reference';
 import { appDb } from './db';
 import { projectMeta, type ProjectMeta } from './meta';
 
@@ -12,7 +12,7 @@ export const projectStore = {
   },
 
   /** Saves under `id`, or under a new id; returns the record. */
-  async save(project: ClipProject, id: string = crypto.randomUUID()): Promise<ProjectMeta> {
+  async save(project: StoredProject, id: string = crypto.randomUUID()): Promise<ProjectMeta> {
     const meta = projectMeta(project, id, Date.now());
     const db = await appDb();
     const tx = db.transaction(['projects', 'projectFiles'], 'readwrite');
@@ -25,10 +25,10 @@ export const projectStore = {
   },
 
   /** Throws `ProjectError` if what was stored no longer validates, and returns null for an unknown id. */
-  async load(id: string): Promise<ClipProject | null> {
+  async load(id: string): Promise<StoredProject | null> {
     const db = await appDb();
     const raw = await db.get('projectFiles', id);
-    return raw ? readProject(raw) : null;
+    return raw ? readStoredProject(raw) : null;
   },
 
   async remove(id: string): Promise<void> {

@@ -10,7 +10,7 @@ import {
   readStoredProject,
 } from '@/features/projects/file';
 import { isRecord } from '@/shared/json';
-import { REFERENCE_SCHEMA } from '@/features/projects/reference';
+import { REFERENCE_SCHEMA, type StoredProject } from '@/features/projects/reference';
 import { scrubLegacySpotifySecrets } from './cleanupMigration';
 
 // One IndexedDB database for everything small and structured. Large binaries (audio, exported video) go to OPFS, see opfs.ts.
@@ -58,6 +58,16 @@ interface AppSchema extends DBSchema {
 
 export type AppDb = IDBPDatabase<AppSchema>;
 
+/** A reference record this build cannot read (e.g. written by a newer one) is left alone rather than blocking the whole database. */
+function readReference(raw: unknown): StoredProject | null {
+  if (!isRecord(raw) || raw.schema !== REFERENCE_SCHEMA) return null;
+  try {
+    return readStoredProject(raw);
+  } catch {
+    return null;
+  }
+}
+
 /** Runs before the shared connection is visible, so legacy text cannot reach lists or downloads. */
 export async function scrubSpicyStorage(db: AppDb): Promise<void> {
   const tx = db.transaction(['projects', 'projectFiles', 'lyricsCache'], 'readwrite');
@@ -66,10 +76,10 @@ export async function scrubSpicyStorage(db: AppDb): Promise<void> {
   let cursor = await files.openCursor();
   while (cursor) {
     const raw = cursor.value;
-    if (isLegacySpicyProject(raw) || (isRecord(raw) && raw.schema === REFERENCE_SCHEMA)) {
-      const reference = isLegacySpicyProject(raw)
-        ? migrateLegacySpicyProject(raw)
-        : readStoredProject(raw);
+    const reference = isLegacySpicyProject(raw)
+      ? migrateLegacySpicyProject(raw)
+      : readReference(raw);
+    if (reference) {
       await cursor.update(projectToJson(reference));
       const meta = await metas.get(cursor.key);
       if (meta) await metas.put(projectMeta(reference, meta.id, meta.updatedAt));

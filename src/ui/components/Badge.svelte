@@ -1,6 +1,6 @@
 <script lang="ts">
   interface Props {
-    kind: 'syllable' | 'line' | 'none';
+    kind: 'syllable' | 'line' | 'static' | 'none';
     label: string;
   }
 

@@ -326,7 +326,7 @@ export const landingEsMX: LandingMessages = {
       {
         heading: 'Servicios externos',
         paragraphs: [
-          'Tu navegador contacta directamente a estos servicios, sin pasar por nosotros, y ellos ven tu dirección IP. Spicy se usa al abrir canciones de Spotify y recuperar proyectos por referencia; no necesitas configurar una clave propia.',
+          'Tu navegador contacta directamente a estos servicios, sin pasar por nosotros, y ellos ven tu dirección IP. Spicy se usa al abrir canciones de Spotify, al recuperar proyectos por referencia y para marcar qué resultados de búsqueda tienen letra por sílaba; no necesitas configurar una clave propia.',
         ],
         items: [
           {
@@ -334,7 +334,7 @@ export const landingEsMX: LandingMessages = {
             link: { label: 'Proyecto LRCLIB', href: 'https://github.com/tranxuanthang/lrclib' },
           },
           {
-            text: 'Spicy Lyrics (api.spicylyrics.org): letras sílaba por sílaba con la clave pública del sitio o tu clave opcional. Recibe esa clave y el ID de la canción en Spotify o Apple Music.',
+            text: 'Spicy Lyrics (api.spicylyrics.org): letras sílaba por sílaba con la clave pública del sitio o tu clave opcional. Recibe esa clave y el ID de la canción (Spotify, ISRC o Apple Music), nunca el texto que escribes.',
             link: {
               label: 'Política de privacidad de Spicy Lyrics',
               href: 'https://spicylyrics.org/legal/privacy',
@@ -348,7 +348,7 @@ export const landingEsMX: LandingMessages = {
             },
           },
           {
-            text: 'iTunes Lookup y Spotify oEmbed (itunes.apple.com, open.spotify.com/oembed): solo cuando pegas un enlace de Apple Music o Spotify, sin iniciar sesión ni credenciales.',
+            text: 'iTunes Lookup y Spotify oEmbed (itunes.apple.com, open.spotify.com/oembed): al pegar un enlace de Apple Music o Spotify y, en los resultados de búsqueda visibles, para encontrar el ID de Apple Music a partir de artista y título; sin iniciar sesión ni credenciales.',
           },
         ],
         closing: [],
@@ -571,7 +571,7 @@ export const landingEn: LandingMessages = {
       {
         heading: 'External services',
         paragraphs: [
-          'Your browser contacts these services directly, without going through us, and they see your IP address. Spicy is used when opening Spotify songs and retrieving reference projects; you do not need to configure your own key.',
+          'Your browser contacts these services directly, without going through us, and they see your IP address. Spicy is used when opening Spotify songs, retrieving reference projects and marking which search results have syllable-synced lyrics; you do not need to configure your own key.',
         ],
         items: [
           {
@@ -579,7 +579,7 @@ export const landingEn: LandingMessages = {
             link: { label: 'LRCLIB project', href: 'https://github.com/tranxuanthang/lrclib' },
           },
           {
-            text: 'Spicy Lyrics (api.spicylyrics.org): syllable-synced lyrics using the site public key or your optional override. It receives that key and the Spotify or Apple Music track ID.',
+            text: 'Spicy Lyrics (api.spicylyrics.org): syllable-synced lyrics using the site public key or your optional override. It receives that key and the track ID (Spotify, ISRC or Apple Music), never the text you type.',
             link: {
               label: 'Spicy Lyrics privacy policy',
               href: 'https://spicylyrics.org/legal/privacy',
@@ -593,7 +593,7 @@ export const landingEn: LandingMessages = {
             },
           },
           {
-            text: 'iTunes Lookup and Spotify oEmbed (itunes.apple.com, open.spotify.com/oembed): only when you paste an Apple Music or Spotify link, without sign-in or credentials.',
+            text: 'iTunes Lookup and Spotify oEmbed (itunes.apple.com, open.spotify.com/oembed): when you paste an Apple Music or Spotify link and, for visible search results, to find the Apple Music ID from artist and title; without sign-in or credentials.',
           },
         ],
         closing: [],

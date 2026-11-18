@@ -3,6 +3,7 @@ import type { CoverMatch, CoverQuery } from '@/features/providers/cover';
 import { CoverEnrichmentQueue } from '@/features/providers/coverQueue';
 import { matchKey } from '@/shared/trackNormalize';
 import { coverCache, coverProvider } from '../services';
+import { lyricsPreview } from './lyricsPreview.svelte';
 
 const results = new SvelteMap<string, CoverMatch | null>();
 
@@ -11,6 +12,7 @@ const queue = new CoverEnrichmentQueue({
   cache: coverCache,
   onResolved: (key, match) => {
     results.set(key, match);
+    lyricsPreview.onDeezerResolved(key, match);
   },
 });
 

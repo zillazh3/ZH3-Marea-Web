@@ -27,6 +27,34 @@ function setup(enrich: CoverProvider['enrich'], cache = emptyCache) {
 }
 
 describe('CoverEnrichmentQueue', () => {
+  it('still resolves a row when the cover provider fails, so the Spicy probe can run', async () => {
+    const { queue, onResolved } = setup(() => Promise.reject(new Error('busy')));
+
+    await expect(queue.enqueue('k', { title: 't', artist: 'a' })).resolves.toBeNull();
+
+    expect(onResolved).toHaveBeenCalledExactlyOnceWith('k', null);
+  });
+
+  it('does not report a failure for a query that was already replaced', async () => {
+    let fail: ((reason: Error) => void) | undefined;
+    const { queue, onResolved } = setup(
+      () =>
+        new Promise<CoverMatch | null>((_, reject) => {
+          fail = reject;
+        }),
+    );
+
+    const pending = queue.enqueue('k', { title: 't', artist: 'a' });
+    await vi.waitFor(() => {
+      expect(fail).toBeDefined();
+    });
+    queue.reset();
+    fail?.(new Error('aborted'));
+    await pending;
+
+    expect(onResolved).not.toHaveBeenCalled();
+  });
+
   it('ignores a cache read that finishes after reset', async () => {
     const read = deferred<Awaited<ReturnType<CoverCacheStore['read']>>>();
     const enrich = vi.fn<CoverProvider['enrich']>();

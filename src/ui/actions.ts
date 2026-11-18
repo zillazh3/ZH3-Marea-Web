@@ -231,7 +231,7 @@ async function fetchSpicyForTrack(
   }
 }
 
-export function createFromTrack(track: LrclibTrack): Promise<void> {
+export function createFromTrack(track: LrclibTrack, prefetchedSpicy?: Lyrics): Promise<void> {
   return attempt(async () => {
     const cleanedTitle = cleanTitle(track.trackName, track.artistName);
     const cleanedArtist = cleanArtist(track.artistName);
@@ -250,7 +250,9 @@ export function createFromTrack(track: LrclibTrack): Promise<void> {
 
     const album = (enriched?.album ?? '') || track.albumName;
     const [spicyLyrics, rawLrc] = await Promise.all([
-      fetchSpicyForTrack(coverQuery, enriched?.trackId, album),
+      prefetchedSpicy !== undefined
+        ? Promise.resolve(prefetchedSpicy)
+        : fetchSpicyForTrack(coverQuery, enriched?.trackId, album),
       trackToLyrics(track),
     ]);
     const lrclibLyrics: Lyrics | null = rawLrc
