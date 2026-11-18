@@ -1,7 +1,8 @@
 import { lineText, type Lyrics } from '@/engine/lyrics';
 import { asArray, asNumber, asString, isRecord } from '@/shared/json';
 import { cleanArtist, cleanTitle } from '@/shared/trackNormalize';
-import type { CoverProvider } from './cover';
+import type { CoverProvider, CoverQuery } from './cover';
+import { DEEZER_MIN_CONFIDENCE, scoreTrackMatch } from './deezer';
 import type { SpicyTrackIds } from './spicy';
 import type { ParsedTrackIdentifier } from './trackId';
 
@@ -15,8 +16,10 @@ export interface TrackMetadata {
 
 const SPOTIFY_OEMBED_URL = 'https://open.spotify.com/oembed';
 const ITUNES_LOOKUP_URL = 'https://itunes.apple.com/lookup';
+const ITUNES_SEARCH_URL = 'https://itunes.apple.com/search';
 const LRCLIB_SEARCH_URL = 'https://lrclib.net/api/search';
 const LRCLIB_HEADERS = { 'Lrclib-Client': 'ZH3 Marea Web/0.1' };
+const APPLE_ID_RE = /^\d{4,20}$/;
 
 function upscaleItunesArt(url: string): string {
   return url.replace(/\/\d+x\d+bb(\.[a-z]+)$/i, '/600x600bb$1');
@@ -268,6 +271,55 @@ export async function fetchCoverBytes(
     const res = await fetchImpl(url);
     if (!res.ok) return null;
     return new Uint8Array(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves a matching Apple Music track ID via iTunes Search for Spicy Lyrics fallback when Deezer ISRC is unavailable.
+ */
+export async function findAppleMusicTrackId(
+  query: CoverQuery,
+  fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const cleanedTitle = cleanTitle(query.title, query.artist);
+  const primaryArtist = cleanArtist(query.artist.split(/[,&/]|\b(?:feat\.?|ft\.?)\b/i)[0] ?? '');
+  const term = [primaryArtist, cleanedTitle].filter(Boolean).join(' ').trim();
+  if (!term || !cleanedTitle || !primaryArtist) return null;
+
+  try {
+    const params = new URLSearchParams({ term, entity: 'song', limit: '5' });
+    const res = await fetchImpl(
+      `${ITUNES_SEARCH_URL}?${params.toString()}`,
+      signal ? { signal } : undefined,
+    );
+    if (!res.ok) return null;
+    const raw: unknown = await res.json();
+    if (!isRecord(raw)) return null;
+
+    let bestId: string | null = null;
+    let bestScore = 0;
+    for (const item of asArray(raw.results)) {
+      if (!isRecord(item)) continue;
+      if (item.wrapperType !== 'track' && item.kind !== 'song') continue;
+      const trackId = String(Math.trunc(asNumber(item.trackId, 0)));
+      if (!APPLE_ID_RE.test(trackId)) continue;
+      const candTitle = asString(item.trackName).trim();
+      const candArtist = asString(item.artistName).trim();
+      const durationSec = Math.max(0, Math.round(asNumber(item.trackTimeMillis, 0) / 1000));
+      const score = scoreTrackMatch(query, {
+        title: candTitle,
+        artist: candArtist,
+        durationSec,
+      });
+      if (score >= DEEZER_MIN_CONFIDENCE && score > bestScore) {
+        bestScore = score;
+        bestId = trackId;
+      }
+    }
+    return bestId;
   } catch {
     return null;
   }

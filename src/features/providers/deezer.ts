@@ -2,9 +2,11 @@ import { asArray, asNumber, asString, isRecord } from '@/shared/json';
 import { cleanArtist, cleanTitle } from '@/shared/trackNormalize';
 import type { CoverMatch, CoverProvider, CoverQuery } from './cover';
 import { ProviderError } from './errors';
+import { isValidSpicyTrackId } from './trackId';
 
 const SERVICE = 'Deezer';
 const DEFAULT_BASE_URL = '/api/deezer';
+const TRACK_ID_RE = /^\d{1,20}$/;
 const SEARCH_LIMIT = 5;
 const REQUEST_TIMEOUT_MS = 8000;
 /** Deezer allows ~50 requests per 5 seconds; 110 ms spacing stays safely below that ceiling. */
@@ -122,11 +124,17 @@ function primaryArtistTokens(artist: string): string[] {
   return normWords(primary);
 }
 
+export interface TrackScoreCandidate {
+  readonly title: string;
+  readonly artist: string;
+  readonly durationSec: number;
+}
+
 /**
- * Scores a Deezer track candidate against a normalized query (0..1).
+ * Scores a candidate track against a normalized query (0..1).
  * Rejects mismatched version markers (e.g. Remix/Sped Up/Live vs. original) with 0.
  */
-export function scoreDeezerMatch(query: CoverQuery, candidate: DeezerCandidate): number {
+export function scoreTrackMatch(query: CoverQuery, candidate: TrackScoreCandidate): number {
   const qTitleClean = cleanTitle(query.title, query.artist);
   const cTitleClean = cleanTitle(candidate.title, candidate.artist);
   const qArtistClean = cleanArtist(query.artist);
@@ -193,6 +201,10 @@ export function scoreDeezerMatch(query: CoverQuery, candidate: DeezerCandidate):
   return Math.max(0, Math.min(1, score));
 }
 
+export function scoreDeezerMatch(query: CoverQuery, candidate: DeezerCandidate): number {
+  return scoreTrackMatch(query, candidate);
+}
+
 export function bestDeezerMatch(
   query: CoverQuery,
   candidates: readonly DeezerCandidate[],
@@ -245,6 +257,7 @@ export class DeezerCoverProvider implements CoverProvider {
   private readonly sleep: (ms: number) => Promise<void>;
   private lastRequestAt = Number.NEGATIVE_INFINITY;
   private gate: Promise<void> = Promise.resolve();
+  private readonly trackIsrcs = new Map<string, string | null>();
 
   constructor(options: DeezerOptions = {}) {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
@@ -285,6 +298,35 @@ export class DeezerCoverProvider implements CoverProvider {
       .map(parseDeezerCandidate)
       .filter((c): c is DeezerCandidate => c !== null);
     return bestDeezerMatch(query, candidates);
+  }
+
+  /** Fetches the track ISRC for a resolved Deezer track ID so Spicy Lyrics can be queried directly. */
+  async fetchTrackIsrc(trackId: string, signal?: AbortSignal): Promise<string | null> {
+    const id = trackId.trim();
+    if (!TRACK_ID_RE.test(id)) return null;
+    if (this.trackIsrcs.has(id)) return this.trackIsrcs.get(id) ?? null;
+
+    const url = `${this.baseUrl}/track/${encodeURIComponent(id)}`;
+    let response: Response | null;
+    try {
+      response = await this.throttledGet(url, signal);
+    } catch {
+      return null;
+    }
+    if (!response?.ok) return null;
+
+    let rawJson: unknown;
+    try {
+      rawJson = await response.json();
+    } catch {
+      return null;
+    }
+    if (!isRecord(rawJson)) return null;
+
+    const candidate = asString(rawJson.isrc).trim().toUpperCase();
+    const isrc = isValidSpicyTrackId(candidate) ? candidate : null;
+    this.trackIsrcs.set(id, isrc);
+    return isrc;
   }
 
   private throttledGet(url: string, signal?: AbortSignal): Promise<Response | null> {

@@ -277,9 +277,12 @@
           artist={enriched?.artist ?? entry.primary.artist}
           coverUrl={pickListCover(enriched)}
           badgeKind={entry.primary.badgeKind}
-          disabled={opening !== null || entry.primary.badgeKind === 'none'}
+          disabled={opening !== null ||
+            (entry.primary.badgeKind === 'none' &&
+              (!spicyKey.available || entry.primary.track.instrumental))}
           opening={opening === entry.primary.key}
-          disabledTitle={entry.primary.badgeKind === 'none' && !spicyKey.available
+          disabledTitle={entry.primary.badgeKind === 'none' &&
+          (!spicyKey.available || entry.primary.track.instrumental)
             ? m.search.noSyncedLyrics
             : undefined}
           moreVersionsCount={entry.variants.length}
@@ -302,9 +305,12 @@
               artist={variantEnriched?.artist ?? variantItem.artist}
               coverUrl={pickListCover(variantEnriched)}
               badgeKind={variantItem.badgeKind}
-              disabled={opening !== null || variantItem.badgeKind === 'none'}
+              disabled={opening !== null ||
+                (variantItem.badgeKind === 'none' &&
+                  (!spicyKey.available || variantItem.track.instrumental))}
               opening={opening === variantItem.key}
-              disabledTitle={variantItem.badgeKind === 'none' && !spicyKey.available
+              disabledTitle={variantItem.badgeKind === 'none' &&
+              (!spicyKey.available || variantItem.track.instrumental)
                 ? m.search.noSyncedLyrics
                 : undefined}
               onVisible={() => {

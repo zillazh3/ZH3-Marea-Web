@@ -89,8 +89,8 @@ Pulsa **Probar con la canción demo** en el inicio de la app para ver el Editor 
 ### Spicy Lyrics y Búsqueda: acceso sin credenciales
 
 Quien usa la web no necesita cuenta de Spicy, dashboard, GitHub, cuenta de Spotify ni configurar una clave. La búsqueda funciona
-de inmediato usando LRCLIB para las letras, normalización y agrupación de duplicados, y Deezer para portadas y nombres
-canónicos. También puedes pegar un link o URI de Spotify (resuelto sin credenciales vía oEmbed público), un enlace o ID de Apple
+de inmediato usando Deezer para portadas, nombres canónicos e ISRC, dando prioridad a Spicy Lyrics antes de usar LRCLIB como
+respaldo, junto con normalización y agrupación de duplicados. También puedes pegar un link o URI de Spotify (resuelto sin credenciales vía oEmbed público), un enlace o ID de Apple
 Music, o un ISRC. Quien mantiene el sitio configura una clave publicable de Spicy Lyrics al compilar mediante
 `VITE_SPICY_LYRICS_PK`. Para desarrollo local, copia `.env.example` a `.env.local` y cambia `sl_pk_REPLACE_ME` por tu clave
 publicable. Nunca uses ni commitees una clave secreta en el repositorio ni en el navegador. Los archivos `.env` reales quedan

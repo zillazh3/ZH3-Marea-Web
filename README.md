@@ -87,7 +87,8 @@ Press **Try the demo song** on the app's home screen to see the Editor without a
 ### Spicy Lyrics & Search: zero-credential access
 
 Web users do not need a Spicy account, dashboard, GitHub account, Spotify account, or API key. Search works out of the box
-using LRCLIB for lyrics, normalized grouping for duplicates, and Deezer for album covers and canonical artist/title metadata.
+using Deezer for album covers, canonical artist/title metadata and ISRCs, trying Spicy Lyrics first for syllable-synced lyrics
+before falling back to LRCLIB, with normalized grouping for duplicate search results.
 Users can also paste a Spotify track URL/URI (resolved without credentials via public oEmbed), an Apple Music song link/ID, or
 an ISRC. The site owner supplies a public Spicy Lyrics client key at build time using `VITE_SPICY_LYRICS_PK`. Copy
 `.env.example` to `.env.local` for local development and replace `sl_pk_REPLACE_ME` with your publishable key. Never use or
