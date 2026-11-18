@@ -65,7 +65,7 @@ export class CoverEnrichmentQueue {
       this.queued.set(key, { key, query, generation, resolve });
       this.pump();
     }).finally(() => {
-      this.inFlight.delete(key);
+      if (this.inFlight.get(key) === promise) this.inFlight.delete(key);
     });
     this.inFlight.set(key, promise);
     return promise;
@@ -107,27 +107,23 @@ export class CoverEnrichmentQueue {
   }
 
   private async runTask(task: QueueTask, signal: AbortSignal): Promise<void> {
+    const isCurrent = (): boolean => !signal.aborted && task.generation === this.generation;
+    let match: CoverMatch | null = null;
     try {
       const cached = await this.cache.read(task.key);
+      if (!isCurrent()) return;
       if (cached.hit) {
-        this.onResolved(task.key, cached.match);
-        task.resolve(cached.match);
-        return;
+        match = cached.match;
+      } else {
+        match = await this.provider.enrich(task.query, signal);
+        if (!isCurrent()) return;
+        await this.cache.write(task.key, match);
       }
-      if (signal.aborted || task.generation !== this.generation) {
-        task.resolve(null);
-        return;
-      }
-      const match = await this.provider.enrich(task.query, signal);
-      if (task.generation !== this.generation) {
-        task.resolve(null);
-        return;
-      }
-      await this.cache.write(task.key, match);
-      this.onResolved(task.key, match);
-      task.resolve(match);
+      if (isCurrent()) this.onResolved(task.key, match);
     } catch {
-      task.resolve(null);
+      match = null;
+    } finally {
+      task.resolve(isCurrent() ? match : null);
     }
   }
 }

@@ -284,6 +284,10 @@ test.describe('search', () => {
         ],
       });
     });
+    await page.route('**/api/deezer/track/*', (route) => mock(route, 404, {}));
+    await page.route('https://itunes.apple.com/search*', (route) =>
+      mock(route, 200, { results: [] }),
+    );
     await page.route('https://cdn-images.dzcdn.net/**', (route) =>
       route.fulfill({
         status: 200,

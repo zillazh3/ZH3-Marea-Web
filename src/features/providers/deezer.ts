@@ -1,6 +1,7 @@
 import { asArray, asNumber, asString, isRecord } from '@/shared/json';
 import { cleanArtist, cleanTitle } from '@/shared/trackNormalize';
 import type { CoverMatch, CoverProvider, CoverQuery } from './cover';
+import { describeDeezerTrack, normWords, rankDeezerTrack } from './deezerMatch';
 import { ProviderError } from './errors';
 import { isValidSpicyTrackId } from './trackId';
 
@@ -8,10 +9,15 @@ const SERVICE = 'Deezer';
 const DEFAULT_BASE_URL = '/api/deezer';
 const TRACK_ID_RE = /^\d{1,20}$/;
 const SEARCH_LIMIT = 5;
+const RELAXED_SEARCH_LIMIT = 10;
+const MAX_QUERY_CHARS = 200;
 const REQUEST_TIMEOUT_MS = 8000;
 /** Deezer allows ~50 requests per 5 seconds; 110 ms spacing stays safely below that ceiling. */
 const MIN_INTERVAL_MS = 110;
+/** Threshold for the shared metadata matcher used by iTunes. */
 export const DEEZER_MIN_CONFIDENCE = 0.72;
+const DEFAULT_SEARCH_CONFIDENCE = 0.86;
+const DEFAULT_CONFIDENCE_MARGIN = 0.05;
 
 const VERSION_KEYWORDS = new Set([
   'remix',
@@ -82,16 +88,6 @@ export function parseDeezerCandidate(raw: unknown): DeezerCandidate | null {
     coverBig: safeCoverUrl(albumObj?.cover_big),
     coverXl: safeCoverUrl(albumObj?.cover_xl),
   };
-}
-
-function normWords(text: string): string[] {
-  return text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
 }
 
 function extractVersionMarkers(title: string): string[] {
@@ -202,48 +198,86 @@ export function scoreTrackMatch(query: CoverQuery, candidate: TrackScoreCandidat
 }
 
 export function scoreDeezerMatch(query: CoverQuery, candidate: DeezerCandidate): number {
-  return scoreTrackMatch(query, candidate);
+  return rankDeezerTrack(describeDeezerTrack(query), describeDeezerTrack(candidate))?.score ?? 0;
+}
+
+function hasCover(candidate: DeezerCandidate): boolean {
+  return Boolean(
+    candidate.coverMedium ?? candidate.coverBig ?? candidate.coverXl ?? candidate.coverSmall,
+  );
+}
+
+function selectDeezerCandidate(
+  query: ReturnType<typeof describeDeezerTrack>,
+  candidates: Iterable<DeezerCandidate>,
+  minConfidence: number,
+  confidenceMargin: number,
+) {
+  const ranked = [];
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    if (seen.has(candidate.id)) continue;
+    seen.add(candidate.id);
+    const rank = rankDeezerTrack(query, describeDeezerTrack(candidate));
+    if (rank) ranked.push({ candidate, ...rank });
+  }
+  ranked.sort(
+    (a, b) =>
+      Number(b.exact) - Number(a.exact) || b.score - a.score || a.durationDelta - b.durationDelta,
+  );
+  const [best, runnerUp] = ranked;
+  if (!best || best.score < minConfidence || !hasCover(best.candidate)) return null;
+  if (
+    runnerUp?.exact &&
+    best.score === runnerUp.score &&
+    best.durationDelta === runnerUp.durationDelta
+  ) {
+    return null;
+  }
+  if (!best.exact && runnerUp && best.score - runnerUp.score <= Math.max(0, confidenceMargin)) {
+    return null;
+  }
+  return best;
+}
+
+function toCoverMatch({
+  candidate,
+  score,
+}: NonNullable<ReturnType<typeof selectDeezerCandidate>>): CoverMatch {
+  return {
+    provider: 'deezer',
+    trackId: candidate.id,
+    title: cleanTitle(candidate.title, candidate.artist),
+    artist: cleanArtist(candidate.artist),
+    album: candidate.album,
+    durationSec: candidate.durationSec,
+    coverSmall: candidate.coverSmall,
+    coverMedium: candidate.coverMedium,
+    coverBig: candidate.coverBig,
+    coverXl: candidate.coverXl,
+    confidence: score,
+  };
 }
 
 export function bestDeezerMatch(
   query: CoverQuery,
   candidates: readonly DeezerCandidate[],
 ): CoverMatch | null {
-  let best: CoverMatch | null = null;
-  for (const candidate of candidates) {
-    if (
-      !candidate.coverMedium &&
-      !candidate.coverBig &&
-      !candidate.coverXl &&
-      !candidate.coverSmall
-    ) {
-      continue;
-    }
-    const confidence = scoreDeezerMatch(query, candidate);
-    if (confidence < DEEZER_MIN_CONFIDENCE) continue;
-    if (!best || confidence > best.confidence) {
-      best = {
-        provider: 'deezer',
-        trackId: candidate.id,
-        title: cleanTitle(candidate.title, candidate.artist),
-        artist: cleanArtist(candidate.artist),
-        album: candidate.album,
-        durationSec: candidate.durationSec,
-        coverSmall: candidate.coverSmall,
-        coverMedium: candidate.coverMedium,
-        coverBig: candidate.coverBig,
-        coverXl: candidate.coverXl,
-        confidence,
-      };
-    }
-  }
-  return best;
+  const best = selectDeezerCandidate(
+    describeDeezerTrack(query),
+    candidates,
+    DEFAULT_SEARCH_CONFIDENCE,
+    DEFAULT_CONFIDENCE_MARGIN,
+  );
+  return best ? toCoverMatch(best) : null;
 }
 
 export interface DeezerOptions {
   readonly baseUrl?: string;
   readonly fetchImpl?: typeof fetch;
   readonly minIntervalMs?: number;
+  readonly minConfidence?: number;
+  readonly confidenceMargin?: number;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
 }
@@ -253,6 +287,8 @@ export class DeezerCoverProvider implements CoverProvider {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly minIntervalMs: number;
+  private readonly minConfidence: number;
+  private readonly confidenceMargin: number;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
   private lastRequestAt = Number.NEGATIVE_INFINITY;
@@ -263,24 +299,64 @@ export class DeezerCoverProvider implements CoverProvider {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
     this.minIntervalMs = options.minIntervalMs ?? MIN_INTERVAL_MS;
+    this.minConfidence = options.minConfidence ?? DEFAULT_SEARCH_CONFIDENCE;
+    this.confidenceMargin = options.confidenceMargin ?? DEFAULT_CONFIDENCE_MARGIN;
     this.now = options.now ?? (() => performance.now());
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   async enrich(query: CoverQuery, signal?: AbortSignal): Promise<CoverMatch | null> {
     if (signal?.aborted) return null;
+    const normalized = describeDeezerTrack(query);
+    if (!normalized.title || !normalized.primary) return null;
+
     const cleanedTitle = stripFeatureTail(cleanTitle(query.title, query.artist));
     const cleanedArtist = cleanArtist(query.artist.split(/[,&/]|\b(?:feat\.?|ft\.?)\b/i)[0] ?? '');
-    const searchQ = [cleanedArtist, cleanedTitle].filter(Boolean).join(' ').trim();
-    if (!searchQ) return null;
+    const titleOnly = normalized.title.length >= 7 || normalized.title.includes(' ');
+    const queries = [
+      { term: [cleanedArtist, cleanedTitle].filter(Boolean).join(' '), limit: SEARCH_LIMIT },
+      { term: normalized.title + ' ' + normalized.primaryArtist, limit: RELAXED_SEARCH_LIMIT },
+      ...(titleOnly ? [{ term: normalized.title, limit: RELAXED_SEARCH_LIMIT }] : []),
+    ];
+    const searched = new Set<string>();
+    const candidates = new Map<string, DeezerCandidate>();
 
+    for (const { term, limit } of queries) {
+      const key = term.toLowerCase();
+      if (!term || term.length > MAX_QUERY_CHARS || searched.has(key)) continue;
+      searched.add(key);
+
+      const found = await this.search(term, limit, signal);
+      if (!found || signal?.aborted) return null;
+      for (const candidate of found) {
+        const prior = candidates.get(candidate.id);
+        if (!prior || (!hasCover(prior) && hasCover(candidate))) {
+          candidates.set(candidate.id, candidate);
+        }
+      }
+      const best = selectDeezerCandidate(
+        normalized,
+        candidates.values(),
+        this.minConfidence,
+        this.confidenceMargin,
+      );
+      if (best) return toCoverMatch(best);
+    }
+    return null;
+  }
+
+  private async search(
+    term: string,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<DeezerCandidate[] | null> {
     const url = `${this.baseUrl}/search?${new URLSearchParams({
-      q: searchQ,
-      limit: String(SEARCH_LIMIT),
+      q: term,
+      limit: String(limit),
     }).toString()}`;
 
     const response = await this.throttledGet(url, signal);
-    if (!response) return null;
+    if (!response || signal?.aborted) return null;
     if (response.status === 429 || response.status >= 500) {
       throw new ProviderError('busy', SERVICE);
     }
@@ -292,12 +368,12 @@ export class DeezerCoverProvider implements CoverProvider {
     } catch {
       return null;
     }
-    if (!isRecord(rawJson)) return null;
+    if (!isRecord(rawJson) || rawJson.error || !Array.isArray(rawJson.data)) return null;
 
-    const candidates = asArray(rawJson.data)
+    return asArray(rawJson.data)
+      .slice(0, limit)
       .map(parseDeezerCandidate)
       .filter((c): c is DeezerCandidate => c !== null);
-    return bestDeezerMatch(query, candidates);
   }
 
   /** Fetches the track ISRC for a resolved Deezer track ID so Spicy Lyrics can be queried directly. */
