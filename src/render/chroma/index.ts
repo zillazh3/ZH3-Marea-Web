@@ -1146,20 +1146,44 @@ export class ChromaRenderer {
 
   private overlays(canvas: Canvas, fg: Rgb): void {
     const { width: w, height: h, style } = this.spec;
-    const size = h * 0.018;
-    const draw = (text: string, y: number, alpha: number, right = false): void => {
-      if (!text) return;
-      const run = this.sharedFonts.text(text, size);
-      const scale = Math.min(1, (w * 0.86) / Math.max(1, run.width));
-      this.color(fg, alpha);
-      canvas.save();
-      canvas.translate(right ? w * 0.935 : w * 0.065, y);
-      canvas.scale(scale, scale);
-      canvas.drawTextBlob(run.blob, right ? -run.width : 0, 0, this.paint);
-      canvas.restore();
-    };
     // Chroma stays clean on purpose: the watermark is the only overlay, no lyrics credits.
-    draw(style.wmText, h * 0.94, style.wmAlpha, style.wmSide === 'right');
+    if (!style.wmText.trim()) return;
+    const size = h * 0.018;
+    const run = this.sharedFonts.text(style.wmText, size);
+    // Same layout as Standard: three waves, a half-size gap, then the text.
+    const gw = style.wmGlyph ? 1.5 * size : 0;
+    const boxW = gw + (gw > 0 ? 0.5 * size : 0) + run.width;
+    const scale = Math.min(1, (w * 0.86) / Math.max(1, boxW));
+    canvas.save();
+    canvas.translate(style.wmSide === 'right' ? w * 0.935 - boxW * scale : w * 0.065, h * 0.94);
+    canvas.scale(scale, scale);
+    this.color(fg, style.wmAlpha);
+    canvas.drawTextBlob(run.blob, boxW - run.width, 0, this.paint);
+    if (gw > 0) {
+      this.stroke.setBlendMode(this.ck.BlendMode.SrcOver);
+      this.color(fg, style.wmAlpha, this.stroke);
+      (
+        [
+          [-0.34, 0.07],
+          [0, 0.12],
+          [0.34, 0.07],
+        ] as const
+      ).forEach(([dy, thick], index) => {
+        const builder = new this.ck.PathBuilder();
+        for (let s = 0; s <= 16; s++) {
+          const x = (gw * s) / 16;
+          const y =
+            (-0.35 + dy) * size + 0.1 * size * Math.sin(((s / 16) * 2 + index * 0.3) * Math.PI);
+          if (s === 0) builder.moveTo(x, y);
+          else builder.lineTo(x, y);
+        }
+        const path = builder.detachAndDelete();
+        this.stroke.setStrokeWidth(thick * size);
+        canvas.drawPath(path, this.stroke);
+        path.delete();
+      });
+    }
+    canvas.restore();
   }
 
   private deleteLayout(card: InkCard): void {

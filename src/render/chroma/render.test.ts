@@ -349,3 +349,75 @@ it('renders repeatable seek-safe frames in all three aspect ratios and draws no 
     fonts.dispose();
   }
 });
+
+it('draws the watermark waves beside the text in Chroma on either side', async () => {
+  const ck = await CanvasKitInit({ locateFile: () => wasmPath });
+  const fonts = new Fonts(ck, bytes('InterTight-Bold.ttf'), bytes('InterTight-Regular.ttf'));
+  const width = 360;
+  const height = 640;
+  const size = height * 0.018;
+  const surface = ck.MakeSurface(width, height);
+  if (!surface) throw new Error('Cannot create test surface');
+  const footer = (wmText: string, wmGlyph: boolean, wmSide: 'left' | 'right'): Uint8Array => {
+    const renderer = new ChromaRenderer(
+      ck,
+      fonts,
+      bytes('Anton-Regular.ttf'),
+      {
+        width,
+        height,
+        coverBytes: null,
+        demoCoverLabel: false,
+        clipStartMs: null,
+        params: defaultParams(),
+        style: { ...defaultStyle(), credit: false, wmText, wmGlyph, wmSide, wmAlpha: 1 },
+        visualization: { mode: 'chroma' },
+        lyrics: { lines: [] },
+      },
+      [],
+    );
+    try {
+      renderer.render(surface.getCanvas(), 0);
+      const pixels = surface.getCanvas().readPixels(0, Math.floor(height * 0.92), {
+        width,
+        height: Math.floor(height * 0.05),
+        colorType: ck.ColorType.RGBA_8888,
+        alphaType: ck.AlphaType.Unpremul,
+        colorSpace: ck.ColorSpace.SRGB,
+      });
+      if (!(pixels instanceof Uint8Array)) throw new Error('Missing pixels');
+      return pixels;
+    } finally {
+      renderer.dispose();
+    }
+  };
+  /** Columns where the footer differs from the same frame without a watermark. */
+  const inkColumns = (side: 'left' | 'right', glyph: boolean): boolean[] => {
+    const base = footer('', false, side);
+    const marked = footer('Marea', glyph, side);
+    const cols = Array.from({ length: width }, () => false);
+    marked.forEach((value, i) => {
+      if (value !== base[i]) cols[Math.floor(i / 4) % width] = true;
+    });
+    return cols;
+  };
+  try {
+    const left = Math.floor(width * 0.065);
+    const waves = inkColumns('left', true);
+    expect(waves.slice(left, left + Math.floor(1.5 * size) - 1).some(Boolean)).toBe(true);
+    // A half-size gap separates the waves from the text.
+    const gap = waves.slice(
+      Math.ceil(left + 1.5 * size + 0.1 * size),
+      Math.floor(left + 1.9 * size),
+    );
+    expect(gap.some(Boolean)).toBe(false);
+
+    const first = (cols: boolean[]): number => cols.indexOf(true);
+    expect(first(inkColumns('right', true))).toBeLessThan(
+      first(inkColumns('right', false)) - 1.4 * size,
+    );
+  } finally {
+    surface.dispose();
+    fonts.dispose();
+  }
+});
