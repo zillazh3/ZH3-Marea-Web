@@ -16,6 +16,7 @@ export const en: Messages = {
     home: 'Home',
     search: 'Search',
     editor: 'Editor',
+    oleaje: 'Oleaje',
     library: 'Library',
     exports: 'Exports',
     settings: 'Settings',
@@ -127,6 +128,13 @@ export const en: Messages = {
     goHome: 'Go to Home',
     untitled: 'Untitled',
     previewLabel: 'Clip preview',
+    visualization: {
+      mode: 'Lyric visualization',
+      standard: 'Standard',
+      chroma: 'Chroma Kinetic',
+      artworkColors: 'Use artwork colors',
+      resetColors: 'Reset Chroma colors',
+    },
     previewLoading: 'Loading graphics engine…',
     previewError: "I couldn't start the preview in this browser.",
     play: 'Play',
@@ -139,7 +147,7 @@ export const en: Messages = {
     resetLook: 'Reset to defaults',
     resetDone: 'Settings reset',
     undo: 'Undo',
-    lineFallbackNote: 'Line-synced lyrics: per-word effects are disabled.',
+    lineFallbackNote: 'Line-synced lyrics with approximate word timing.',
     staticFallbackNote: 'Static untimed lyrics: using static rendering without per-word effects.',
     tabs: {
       style: 'Style',
@@ -147,6 +155,7 @@ export const en: Messages = {
       audio: 'Audio',
       watermark: 'Watermark',
       hooks: 'Anzuelo',
+      atmosphere: 'Atmosphere',
     },
     style: {
       presets: 'Corrientes',

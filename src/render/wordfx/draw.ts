@@ -26,6 +26,13 @@ import {
   type WordfxRenderCaches,
 } from './caches';
 import { drawWordParticles } from './particles';
+import {
+  drawKineticExtras,
+  drawKineticSplit,
+  kineticState,
+  KIN_PAD_EM,
+  type KineticView,
+} from '../oleaje';
 
 export const STREAK_Y_EM = 0.26;
 const STREAK_TRAIL_STOPS = [0.0, 0.25, 0.5, 0.75, 1.0] as const;
@@ -342,6 +349,7 @@ export function drawWordFx(
     readonly originY?: number | null;
     readonly wipeAlpha?: number;
     readonly includeParticles?: boolean;
+    readonly kinetic?: KineticView | null;
     readonly adaptedParams?: FxParams | null;
     readonly darkFactor?: number | null;
   } = {},
@@ -377,15 +385,20 @@ export function drawWordFx(
   const grain = p.grain > 0.0;
   let box: Float32Array | null = null;
   if (grain) {
-    const pad = 0.6 * size;
-    box = ck.LTRBRect(x - pad, base - 1.6 * size, x + width + pad, base + 0.8 * size);
+    const pad = (0.6 + (opts.kinetic ? KIN_PAD_EM : 0)) * size;
+    box = ck.LTRBRect(
+      x - pad,
+      base - 1.6 * size - (opts.kinetic ? KIN_PAD_EM * size : 0),
+      x + width + pad,
+      base + 0.8 * size + (opts.kinetic ? KIN_PAD_EM * size : 0),
+    );
     canvas.saveLayer(undefined, box);
   }
 
   const cLetters = carrier !== null && carrier.letters.length === n ? carrier.letters : null;
   const lineAct = carrier !== null ? carrier.lineAct : null;
   const lineEndS = carrier !== null ? carrier.lineEndS : null;
-  const states = wordLetterStates(p, n, t, b0, b1, {
+  const baseStates = wordLetterStates(p, n, t, b0, b1, {
     rms,
     reduce,
     strain,
@@ -394,6 +407,10 @@ export function drawWordFx(
     lineAct,
     lineEndS,
   });
+  const kinetic = opts.kinetic;
+  const states = kinetic
+    ? baseStates.map((st, i) => (kinetic.poses[i] ? kineticState(st, kinetic.poses[i]) : st))
+    : baseStates;
 
   if (p.trail > 0.0 && !reduce) {
     const anyGhost = cLetters === null || p.erode > 0.0 || cLetters.some((cl) => cl.fillP > 0.0);
@@ -452,6 +469,20 @@ export function drawWordFx(
   }
 
   const df = opts.darkFactor ?? backdropDarkFactor(backdrop);
+  if (kinetic)
+    drawKineticExtras(
+      canvas,
+      caches,
+      fonts,
+      letters,
+      xs,
+      base,
+      cy,
+      size,
+      baseStates,
+      kinetic,
+      wipeAlpha,
+    );
   drawMotif(canvas, caches, p, x, base, width, size, t, b0, b1, df, carrier, wipeAlpha, reduce);
 
   if (states.some((s) => s.glow > 0.02)) {
@@ -510,8 +541,13 @@ export function drawWordFx(
   const wblur = sigma * 2 > BLUR_MIN_PX;
   if (wblur) {
     if (box === null) {
-      const pad = 0.6 * size;
-      box = ck.LTRBRect(x - pad, base - 1.6 * size, x + width + pad, base + 0.8 * size);
+      const pad = (0.6 + (kinetic ? KIN_PAD_EM : 0)) * size;
+      box = ck.LTRBRect(
+        x - pad,
+        base - 1.6 * size - (opts.kinetic ? KIN_PAD_EM * size : 0),
+        x + width + pad,
+        base + 0.8 * size + (opts.kinetic ? KIN_PAD_EM * size : 0),
+      );
     }
     caches.pLayer.setAlphaf(1.0);
     caches.pLayer.setImageFilter(caches.wordBlur(sigma));
@@ -532,7 +568,10 @@ export function drawWordFx(
     const flip = ((seedInt >> BigInt(i)) & 1n) !== 0n ? 1.0 : -1.0;
     const slant = (Number((seedInt >> BigInt(i + 3)) & 7n) - 3.5) * 0.04;
     const chromaI = cLetters !== null ? chroma * (cLetters[i]?.fillP ?? 0) : chroma;
-    if (Math.abs(chromaI) >= CHROMA_MIN_PX) {
+    const kinPose = kinetic?.poses[i];
+    if (kinPose && kinPose.sep > 0.01) {
+      drawKineticSplit(canvas, caches, fonts, L, lx, base, size, st.color, effAlpha, kinPose);
+    } else if (Math.abs(chromaI) >= CHROMA_MIN_PX) {
       const e = 0.4 * size + Math.abs(chromaI);
       const rect = ck.LTRBRect(lx - e, base - 1.3 * size - e, lx + L.w + e, base + 0.5 * size + e);
       caches.pLayer.setAlphaf(effAlpha);

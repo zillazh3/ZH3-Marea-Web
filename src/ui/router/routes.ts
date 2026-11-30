@@ -1,4 +1,12 @@
-export const ROUTES = ['home', 'search', 'editor', 'library', 'exports', 'settings'] as const;
+export const ROUTES = [
+  'home',
+  'search',
+  'editor',
+  'oleaje',
+  'library',
+  'exports',
+  'settings',
+] as const;
 export type RouteId = (typeof ROUTES)[number];
 
 export const APP_BASE_PATH = '/app/';
@@ -7,6 +15,7 @@ const HASHES: Record<RouteId, string> = {
   home: '#home',
   search: '#search',
   editor: '#editor',
+  oleaje: '#oleaje',
   library: '#library',
   exports: '#exports',
   settings: '#settings',

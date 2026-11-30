@@ -2,6 +2,7 @@
   import type { LocalePreference } from '@/features/i18n/locale';
   import { THEME_PREFERENCES, type ThemePreference } from '@/features/preferences/preferences';
   import Button from '../components/Button.svelte';
+  import OptionSelect from '../components/OptionSelect.svelte';
   import ScreenHead from '../components/ScreenHead.svelte';
   import Segmented from '../components/Segmented.svelte';
   import Switch from '../components/Switch.svelte';
@@ -69,11 +70,6 @@
       testing = false;
     }
   }
-
-  function onLanguage(event: Event & { currentTarget: HTMLSelectElement }): void {
-    const chosen = languageOptions.find((option) => option.value === event.currentTarget.value);
-    if (chosen) i18n.setPreference(chosen.value);
-  }
 </script>
 
 <ScreenHead title={m.nav.settings} />
@@ -93,12 +89,17 @@
       />
     </div>
     <div class="row">
-      <label class="label" for="language">{m.settings.language}</label>
-      <select id="language" value={i18n.preference} onchange={onLanguage}>
-        {#each languageOptions as option (option.value)}
-          <option value={option.value}>{option.label}</option>
-        {/each}
-      </select>
+      <span class="label">{m.settings.language}</span>
+      <div class="language-select">
+        <OptionSelect
+          label={m.settings.language}
+          options={languageOptions}
+          value={i18n.preference}
+          onchange={(value: LocalePreference) => {
+            i18n.setPreference(value);
+          }}
+        />
+      </div>
     </div>
     {#if !layout.isDock}
       <div class="row">
@@ -242,8 +243,8 @@
     overflow-wrap: anywhere;
   }
 
-  input,
-  select {
+  input {
+    width: 100%;
     height: 38px;
     padding: 0 var(--space-3);
     border-radius: var(--r-ctl);
@@ -253,16 +254,11 @@
     outline: none;
   }
 
-  input {
-    width: 100%;
+  .language-select {
+    width: min(200px, 68%);
   }
 
-  select {
-    min-width: 200px;
-  }
-
-  input:focus,
-  select:focus {
+  input:focus {
     border-color: var(--accent);
   }
 

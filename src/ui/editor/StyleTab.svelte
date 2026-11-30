@@ -1,5 +1,6 @@
 <script lang="ts">
   import { MOTION_MODES, type MotionMode } from '@/engine/motion';
+  import OptionSelect from '../components/OptionSelect.svelte';
   import Switch from '../components/Switch.svelte';
   import { i18n } from '../i18n.svelte';
   import { preferences } from '../state/preferences.svelte';
@@ -12,6 +13,9 @@
 
   const { editor }: Props = $props();
   const m = $derived(i18n.m.editor.style);
+  const motionOptions = $derived(
+    MOTION_MODES.map((value) => ({ value, label: m.motionOptions[value] })),
+  );
   const style = $derived(editor.look.style);
   const params = $derived(editor.look.params);
   const fx = $derived(editor.look.fx);
@@ -95,21 +99,19 @@
     </div>
   </div>
 
-  <label class="field-row">
+  <div class="field-row">
     <span>{m.motion}</span>
-    <select
-      class="select"
-      aria-label={m.motion}
-      value={params.motion}
-      onchange={(e) => {
-        setParams({ motion: e.currentTarget.value as MotionMode });
-      }}
-    >
-      {#each MOTION_MODES as mode (mode)}
-        <option value={mode}>{m.motionOptions[mode]}</option>
-      {/each}
-    </select>
-  </label>
+    <div class="motion-select">
+      <OptionSelect
+        label={m.motion}
+        options={motionOptions}
+        value={params.motion}
+        onchange={(motion: MotionMode) => {
+          setParams({ motion });
+        }}
+      />
+    </div>
+  </div>
 
   <label class="slider-row">
     <span>{m.fontSize}</span>
@@ -257,14 +259,8 @@
     color: var(--muted);
   }
 
-  .select {
-    height: 34px;
-    padding: 0 var(--space-3);
-    border-radius: var(--r-ctl);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    color: var(--text);
-    font-size: var(--fs-sm);
+  .motion-select {
+    min-width: 0;
   }
 
   .slider-row {

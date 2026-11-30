@@ -18,6 +18,17 @@ import type { BackdropProbe } from './probe';
 import type { Fonts } from '../text';
 import { LINE_H } from '../text';
 import { FW, ORIGIN_CH, ORIGIN_SYL, wipeShader } from '../wordDraw';
+import {
+  drawKineticExtras,
+  drawKineticSplit,
+  enterKineticLetter,
+  kineticState,
+  KIN_PAD_EM,
+  type KineticView,
+} from '../oleaje';
+import type { WordDrawContext } from '../wordDraw';
+import { rgba4f } from '../overlays';
+import type { LetterState } from '@/engine/wordfx/anim';
 
 export interface WordFxAttachment {
   readonly fx: FxWordEntry | null;
@@ -153,6 +164,109 @@ export interface FxWordDrawEnv {
   readonly k: number;
 }
 
+/** Uses the standard carrier and fill front when no semantic effect owns a kinetic word. */
+export function drawSceneKineticWord(
+  ctx: WordDrawContext,
+  caches: WordfxRenderCaches,
+  canvas: Canvas,
+  item: Item,
+  word: Word,
+  kinetic: KineticView,
+  x: number,
+  top: number,
+  size: number,
+  ba: number,
+  da: number,
+): void {
+  const carrier = buildCarrierWord(ctx.fonts, item, word, size, ctx.k);
+  const letters = caches.lettersFor(ctx.fonts, word.text, size);
+  const base = top + ctx.fonts.baseline(size);
+  const cy = top + (word.emph ? ORIGIN_CH : ORIGIN_SYL) * size;
+  const states: LetterState[] = letters.map((_, i) => {
+    const c = carrier.letters[i];
+    return {
+      dx: c?.xEm ?? 0,
+      dy: c?.yEm ?? 0,
+      scale: c?.scale ?? 1,
+      rotDeg: 0,
+      alpha: 1,
+      color: ctx.style.textRgb,
+      blurEm: 0,
+      glow: 0,
+      stretch: 0,
+    };
+  });
+  drawKineticExtras(
+    canvas,
+    caches,
+    ctx.fonts,
+    letters,
+    letters.map((l) => x + l.x),
+    base,
+    cy,
+    size,
+    states,
+    kinetic,
+    da + (ba - da) * carrier.fillFrontU,
+  );
+  for (let i = 0; i < letters.length; i += 1) {
+    const letter = letters[i],
+      pose = kinetic.poses[i],
+      c = carrier.letters[i];
+    if (!pose || !letter) continue;
+    const baseState = states[i];
+    if (!baseState) continue;
+    const st = kineticState(baseState, pose);
+    if (st.alpha < 0.004) continue;
+    const lx = x + letter.x;
+    enterKineticLetter(canvas, st, lx + letter.w / 2, cy, size);
+    const fill = c?.fillP ?? 0;
+    const alpha = da + (ba - da) * fill;
+    const blob = ctx.fonts.text(letter.ch, size, true).blob;
+    if ((c?.glowA ?? 0) > 0 && fill > 0) {
+      ctx.pGlow.setShader(null);
+      ctx.pGlow.setColor(
+        rgba4f(ctx.glowTint, (c?.glowA ?? 0) * ctx.style.glowGain * ba * fill * st.alpha),
+      );
+      ctx.pGlow.setMaskFilter(ctx.maskBlur(((c?.glowR ?? 0) * ctx.k) / 2));
+      canvas.drawTextBlob(blob, lx, base, ctx.pGlow);
+    }
+    if (pose.sep > 0.01)
+      drawKineticSplit(
+        canvas,
+        caches,
+        ctx.fonts,
+        letter,
+        lx,
+        base,
+        size,
+        st.color,
+        alpha * st.alpha,
+        pose,
+      );
+    else {
+      const shader = wipeShader(
+        ctx.ck,
+        lx,
+        letter.w,
+        fill,
+        ba,
+        da,
+        size,
+        st.alpha,
+        word.soft ? 1.3 : FW,
+        st.color,
+      );
+      ctx.pWipeFill.setColor(rgba4f([255, 255, 255], 1));
+      ctx.pWipeFill.setShader(shader);
+      canvas.drawTextBlob(blob, lx, base, ctx.pWipeFill);
+      ctx.pWipeFill.setShader(null);
+      shader.delete();
+    }
+    canvas.restore();
+  }
+}
+
 export function drawSceneFxWord(
   env: FxWordDrawEnv,
   item: Item,
@@ -165,10 +279,11 @@ export function drawSceneFxWord(
   ba: number,
   da: number,
   strain: number,
+  kinetic: KineticView | null = null,
 ): void {
   const { ck, canvas, caches, fonts, engine, plan } = env;
   const pFx = fxItem.params;
-  const pad = TUNING.glowPadEm * size;
+  const pad = (TUNING.glowPadEm + (kinetic ? KIN_PAD_EM : 0)) * size;
   const bounds = ck.LTRBRect(x - pad, lineTop - pad, x + ww + pad, lineTop + LINE_H * size + pad);
   const carrier = buildCarrierWord(fonts, item, word, size, env.k);
   const frontU = carrier.fillFrontU;
@@ -206,6 +321,7 @@ export function drawSceneFxWord(
       includeParticles: false,
       adaptedParams: pAdapted,
       darkFactor,
+      kinetic,
     });
   } else {
     canvas.saveLayer(undefined, bounds);
@@ -220,6 +336,7 @@ export function drawSceneFxWord(
       includeParticles: false,
       adaptedParams: pAdapted,
       darkFactor,
+      kinetic,
     });
     const fw = FW * Math.max(0.35, Math.min(1.8, pFx.fillEdgeSoftness));
     const shader = wipeShader(ck, x, ww, frontU, ba, da, size, 1, fw);

@@ -319,7 +319,8 @@ test.describe('search', () => {
 
     // Verify the Deezer cover was saved and exports to MP4 cleanly without canvas tainting.
     await page.getByRole('button', { name: /Linea uno/ }).click();
-    await page.getByLabel('Formato').selectOption('square');
+    await page.getByRole('combobox', { name: 'Formato' }).click();
+    await page.getByRole('option', { name: 'Cuadrado 1080×1080' }).click();
     await page.getByRole('button', { name: 'Exportar', exact: true }).click();
     await page.getByRole('link', { name: /Exportaciones/ }).click();
     const downloadBtn = page.getByRole('button', { name: 'Descargar' });
@@ -490,7 +491,8 @@ test.describe('settings', () => {
 
   test('switches language by hand and remembers it', async ({ page }) => {
     await page.goto('/app/#settings');
-    await page.getByLabel('Idioma').selectOption('en');
+    await page.getByRole('combobox', { name: 'Idioma' }).click();
+    await page.getByRole('option', { name: 'English' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');

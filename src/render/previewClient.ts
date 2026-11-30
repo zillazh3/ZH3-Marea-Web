@@ -3,12 +3,16 @@ import type { FxPlanData, Rgb } from '@/engine/wordfx/fxtypes';
 import type { ClockMode, WorkerRequest, WorkerResponse } from './preview.worker';
 import type { LyricsWithCredit } from './scene';
 import type { Style } from './style';
+import type { Visualization, VisualizationMode } from './visualization';
 
 export interface PreviewPosition {
   readonly offsetMs: number;
   readonly durationMs: number;
   readonly p95DrawMs: number;
   readonly halfRate: boolean;
+  readonly mode: VisualizationMode;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface PreviewCallbacks {
@@ -19,6 +23,9 @@ export interface PreviewCallbacks {
 }
 
 export interface ConfigurePayload {
+  readonly projectRevision: number;
+  readonly width: number;
+  readonly height: number;
   readonly lyrics: LyricsWithCredit;
   readonly coverBytes: Uint8Array | null;
   readonly demoCoverLabel: boolean;
@@ -28,6 +35,7 @@ export interface ConfigurePayload {
   readonly rangeEndMs: number;
   readonly fxPlan?: FxPlanData | null;
   readonly fxDebug?: boolean;
+  readonly visualization?: Visualization;
 }
 
 export interface ThumbRequest {
@@ -51,6 +59,11 @@ export class PreviewClient {
     { resolve: (bytes: Uint8Array) => void; reject: (err: Error) => void }
   >();
   private disposed = false;
+  private terminateTimer: ReturnType<typeof setTimeout> | null = null;
+  private projectRevision = -1;
+  private coverRevision = 0;
+  private lastCover: Uint8Array | null = null;
+  private lastDemoLabel = false;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -64,10 +77,15 @@ export class PreviewClient {
       this.handleResponse(event.data);
     };
     this.worker.onerror = (event: ErrorEvent) => {
-      this.callbacks.onError?.(event.message || 'Worker error');
+      if (!this.disposed) this.callbacks.onError?.(event.message || 'Worker error');
     };
-    const offscreen = canvas.transferControlToOffscreen();
-    this.post({ type: 'init', canvas: offscreen, width, height }, [offscreen]);
+    try {
+      const offscreen = canvas.transferControlToOffscreen();
+      this.post({ type: 'init', canvas: offscreen, width, height }, [offscreen]);
+    } catch (error) {
+      this.worker.terminate();
+      throw error;
+    }
   }
 
   private post(msg: WorkerRequest, transfer: Transferable[] = []): void {
@@ -76,6 +94,12 @@ export class PreviewClient {
   }
 
   private handleResponse(msg: WorkerResponse): void {
+    if (msg.type === 'disposed') {
+      if (this.terminateTimer !== null) clearTimeout(this.terminateTimer);
+      this.worker.terminate();
+      return;
+    }
+    if (this.disposed) return;
     switch (msg.type) {
       case 'ready':
         this.callbacks.onReady?.(msg.gpu);
@@ -84,14 +108,18 @@ export class PreviewClient {
         this.callbacks.onError?.(msg.message);
         return;
       case 'palette':
-        this.callbacks.onCoverPalette?.(msg.palette);
+        if (msg.coverRevision === this.coverRevision) this.callbacks.onCoverPalette?.(msg.palette);
         return;
       case 'position':
+        if (msg.projectRevision !== this.projectRevision) return;
         this.callbacks.onPosition?.({
           offsetMs: msg.offsetMs,
           durationMs: msg.durationMs,
           p95DrawMs: msg.p95DrawMs,
           halfRate: msg.halfRate,
+          mode: msg.mode,
+          width: msg.width,
+          height: msg.height,
         });
         return;
       case 'thumb': {
@@ -116,11 +144,26 @@ export class PreviewClient {
   }
 
   configure(payload: ConfigurePayload): void {
-    const coverBuf = payload.coverBytes ? payload.coverBytes.slice().buffer : null;
+    const projectChanged = this.projectRevision !== payload.projectRevision;
+    const coverChanged =
+      projectChanged ||
+      this.lastCover !== payload.coverBytes ||
+      this.lastDemoLabel !== payload.demoCoverLabel;
+    if (coverChanged) {
+      this.coverRevision += 1;
+      this.lastCover = payload.coverBytes;
+      this.lastDemoLabel = payload.demoCoverLabel;
+    }
+    this.projectRevision = payload.projectRevision;
+    const coverBuf = coverChanged && payload.coverBytes ? payload.coverBytes.slice().buffer : null;
     this.post(
       {
         type: 'configure',
-        lyrics: payload.lyrics,
+        projectRevision: this.projectRevision,
+        coverRevision: this.coverRevision,
+        width: payload.width,
+        height: payload.height,
+        ...(projectChanged && { lyrics: payload.lyrics }),
         coverBytes: coverBuf,
         demoCoverLabel: payload.demoCoverLabel,
         params: payload.params,
@@ -129,6 +172,7 @@ export class PreviewClient {
         rangeEndMs: payload.rangeEndMs,
         fxPlan: payload.fxPlan ?? null,
         fxDebug: payload.fxDebug ?? false,
+        ...(payload.visualization && { visualization: payload.visualization }),
       },
       coverBuf ? [coverBuf] : [],
     );
@@ -148,6 +192,10 @@ export class PreviewClient {
 
   sendAudioClock(offsetMs: number): void {
     this.post({ type: 'audioClock', offsetMs });
+  }
+
+  setVisible(visible: boolean, offsetMs: number): void {
+    this.post({ type: 'visibility', visible, offsetMs });
   }
 
   renderThumb(req: ThumbRequest): Promise<Uint8Array> {
@@ -178,6 +226,8 @@ export class PreviewClient {
       waiter.reject(new Error('PreviewClient disposed'));
     }
     this.thumbWaiters.clear();
-    this.worker.terminate();
+    this.terminateTimer = setTimeout(() => {
+      this.worker.terminate();
+    }, 250);
   }
 }

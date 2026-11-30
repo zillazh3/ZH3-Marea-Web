@@ -19,6 +19,7 @@ the same license and keep these credits.
 | Component | License |
 |---|---|
 | [Inter Tight](https://fonts.google.com/specimen/Inter+Tight) | SIL OFL 1.1 (`src/ui/fonts/OFL.txt`) |
+| [Anton](https://fonts.google.com/specimen/Anton) | SIL OFL 1.1 (`src/render/fonts/Anton-OFL.txt`) |
 | [Lucide](https://lucide.dev) (icons) | ISC |
 | [Svelte](https://svelte.dev) | MIT |
 

@@ -11,6 +11,7 @@ import { exportHistoryStore } from '@/features/storage/exports';
 import { opfsAvailable } from '@/features/storage/opfs';
 import type { LyricsWithCredit } from '@/render/scene';
 import type { Style } from '@/render/style';
+import type { Visualization } from '@/render/visualization';
 import { describeError } from '../errors';
 import { downloadBlob } from '../files';
 import { i18n } from '../i18n.svelte';
@@ -34,6 +35,7 @@ export interface EnqueueExportInput {
   readonly audioSamples: { readonly left: Float32Array; readonly right: Float32Array } | null;
   readonly audioSampleRate: number;
   readonly fxPlan?: FxPlanData | null;
+  readonly visualization?: Visualization;
 }
 
 let jobs = $state<ExportJob[]>([]);
@@ -116,6 +118,7 @@ function toWorkerJob(
     audioRight: input.audioSamples ? input.audioSamples.right.slice().buffer : null,
     audioSampleRate: input.audioSampleRate,
     fxPlan: input.fxPlan ? snapshotPlain(input.fxPlan) : null,
+    ...(input.visualization && { visualization: snapshotPlain(input.visualization) }),
     opfsName,
   };
 }

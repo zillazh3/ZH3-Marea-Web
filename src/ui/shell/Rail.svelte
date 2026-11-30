@@ -71,6 +71,7 @@
     <li><NavItem route="home" icon="house" label={m.nav.home} /></li>
     <li><NavItem route="search" icon="search" label={m.nav.search} /></li>
     <li><NavItem route="editor" icon="sliders-horizontal" label={m.nav.editor} featured /></li>
+    <li><NavItem route="oleaje" icon="audio-lines" label={m.nav.oleaje} /></li>
     {#if !layout.isDock}<li class="sep" aria-hidden="true"></li>{/if}
     <li><NavItem route="library" icon="library" label={m.nav.library} /></li>
     <li>

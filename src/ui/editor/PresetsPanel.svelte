@@ -7,6 +7,7 @@
   } from '@/features/presets/schema';
   import { presetStore } from '@/features/storage/presets';
   import Button from '../components/Button.svelte';
+  import Switch from '../components/Switch.svelte';
   import { describeError } from '../errors';
   import { downloadText, pickFile, readText } from '../files';
   import { i18n } from '../i18n.svelte';
@@ -243,19 +244,17 @@
         <div class="menu" role="menu">
           <div class="menu-head">{m.applyOnlyTo}</div>
           {#each PRESET_SECTIONS as sec (sec)}
-            <label class="menu-check">
-              <input
-                type="checkbox"
+            <div class="menu-check" role="none">
+              <span>{m.sections[sec]}</span>
+              <Switch
+                role="menuitemcheckbox"
+                label={m.sections[sec]}
                 checked={selectedSections[sec]}
-                onchange={(e) => {
-                  selectedSections = {
-                    ...selectedSections,
-                    [sec]: e.currentTarget.checked,
-                  };
+                onchange={(checked: boolean) => {
+                  selectedSections[sec] = checked;
                 }}
               />
-              <span>{m.sections[sec]}</span>
-            </label>
+            </div>
           {/each}
           <hr />
           <button
@@ -495,11 +494,11 @@
   .menu-check {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-2);
     padding: 5px 8px;
     border-radius: 8px;
     font-size: var(--fs-sm);
-    cursor: pointer;
   }
 
   .menu-check:hover {

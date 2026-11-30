@@ -5,10 +5,12 @@ import type { Params } from '@/engine/params';
 import type { FxPlanData, Rgb } from '@/engine/wordfx/fxtypes';
 import boldFontUrl from './fonts/InterTight-Bold.ttf?url';
 import regularFontUrl from './fonts/InterTight-Regular.ttf?url';
+import { CanvasSurface } from './canvasSurface';
 import { CanvasKitRenderer, renderSnapshotPng, type SceneSpec } from './renderer';
 import type { LyricsWithCredit } from './scene';
 import type { Style } from './style';
 import { Fonts } from './text';
+import type { Visualization, VisualizationMode } from './visualization';
 
 const DT = 1 / 60;
 const MAX_STEPS = 6;
@@ -25,7 +27,11 @@ export type WorkerRequest =
   | { type: 'init'; canvas: OffscreenCanvas; width: number; height: number }
   | {
       type: 'configure';
-      lyrics: LyricsWithCredit;
+      projectRevision: number;
+      coverRevision: number;
+      width: number;
+      height: number;
+      lyrics?: LyricsWithCredit;
       coverBytes: ArrayBuffer | null;
       demoCoverLabel: boolean;
       params: Params;
@@ -34,11 +40,13 @@ export type WorkerRequest =
       rangeEndMs: number;
       fxPlan: FxPlanData | null;
       fxDebug: boolean;
+      visualization?: Visualization;
     }
   | { type: 'range'; rangeStartMs: number; rangeEndMs: number; seekToStart: boolean }
   | { type: 'seek'; offsetMs: number }
   | { type: 'play'; playing: boolean; clockMode: ClockMode; offsetMs: number }
   | { type: 'audioClock'; offsetMs: number }
+  | { type: 'visibility'; visible: boolean; offsetMs: number }
   | {
       type: 'renderThumb';
       id: string;
@@ -53,9 +61,20 @@ export type WorkerRequest =
 
 export type WorkerResponse =
   | { type: 'ready'; gpu: boolean }
+  | { type: 'disposed' }
   | { type: 'error'; message: string }
-  | { type: 'palette'; palette: Rgb[] }
-  | { type: 'position'; offsetMs: number; durationMs: number; p95DrawMs: number; halfRate: boolean }
+  | { type: 'palette'; palette: Rgb[]; coverRevision: number }
+  | {
+      type: 'position';
+      offsetMs: number;
+      durationMs: number;
+      p95DrawMs: number;
+      halfRate: boolean;
+      projectRevision: number;
+      mode: VisualizationMode;
+      width: number;
+      height: number;
+    }
   | { type: 'ended' }
   | { type: 'thumb'; id: string; pngBytes: ArrayBuffer }
   | { type: 'thumbError'; id: string; message: string };
@@ -65,6 +84,8 @@ interface WorkerScope {
   postMessage(message: WorkerResponse, transfer?: Transferable[]): void;
   requestAnimationFrame(cb: (ts: number) => void): number;
   cancelAnimationFrame(id: number): void;
+  setTimeout(cb: () => void, ms: number): number;
+  clearTimeout(id: number): void;
 }
 
 const workerSelf = self as unknown as WorkerScope;
@@ -72,6 +93,7 @@ const workerSelf = self as unknown as WorkerScope;
 let ck: CanvasKit | null = null;
 let fonts: Fonts | null = null;
 let surface: Surface | null = null;
+let target: CanvasSurface | null = null;
 let renderer: CanvasKitRenderer | null = null;
 let width = 540;
 let height = 960;
@@ -88,6 +110,8 @@ let lastTickPerfMs = 0;
 let lastDrawPerfMs = 0;
 let accS = 0;
 let needsDraw = false;
+let visible = true;
+let disposed = false;
 
 let currentLyrics: LyricsWithCredit | null = null;
 let currentCoverBytes: Uint8Array | null = null;
@@ -96,18 +120,14 @@ let currentParams: Params | null = null;
 let currentStyle: Style | null = null;
 let currentFxPlan: FxPlanData | null = null;
 let currentFxDebug = false;
-let lastPaletteCover: Uint8Array | null | undefined = undefined;
-let lastPaletteDemo: boolean | null = null;
-
-function sameBytes(a: Uint8Array | null | undefined, b: Uint8Array | null | undefined): boolean {
-  if (a === b) return true;
-  if (a?.byteLength !== b?.byteLength) return false;
-  if (!a || !b) return false;
-  for (let i = 0; i < a.byteLength; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
+let currentVisualization: Visualization | undefined;
+let projectRevision = -1;
+let drawnProjectRevision = -1;
+let drawnMode: VisualizationMode = 'standard';
+let coverRevision = -1;
+let lastPaletteRevision = -1;
+let configureRevision = 0;
+let pendingSeekMs: number | null = null;
 
 const drawSamples: number[] = [];
 let halfRate = false;
@@ -142,6 +162,10 @@ function drawAndReport(tickNow: number): void {
   const offsetMs = Math.max(0, Math.min(durationMs(), renderer.currentTimeMs() - rangeStartMs));
   workerSelf.postMessage({
     type: 'position',
+    projectRevision: drawnProjectRevision,
+    mode: drawnMode,
+    width: surface.width(),
+    height: surface.height(),
     offsetMs,
     durationMs: durationMs(),
     p95DrawMs: p95,
@@ -150,20 +174,33 @@ function drawAndReport(tickNow: number): void {
 }
 
 function startLoop(): void {
-  if (rafId !== null) return;
+  if (rafId !== null || !visible || disposed) return;
   // Seed the clock only when starting from idle so render time inside onTick is never discarded.
   lastTickPerfMs = performance.now();
-  rafId = workerSelf.requestAnimationFrame(onTick);
+  continueLoop();
+}
+
+function tick(): void {
+  try {
+    onTick();
+  } catch (error) {
+    reportError(error);
+  }
 }
 
 function continueLoop(): void {
-  if (rafId !== null) return;
-  rafId = workerSelf.requestAnimationFrame(onTick);
+  if (rafId !== null || !visible || disposed) return;
+  rafId =
+    typeof workerSelf.requestAnimationFrame === 'function'
+      ? workerSelf.requestAnimationFrame(tick)
+      : workerSelf.setTimeout(tick, 1000 * DT);
 }
 
 function stopTick(): void {
   if (rafId !== null) {
-    workerSelf.cancelAnimationFrame(rafId);
+    if (typeof workerSelf.cancelAnimationFrame === 'function')
+      workerSelf.cancelAnimationFrame(rafId);
+    else workerSelf.clearTimeout(rafId);
     rafId = null;
   }
 }
@@ -175,7 +212,7 @@ function wake(): void {
 
 function onTick(): void {
   rafId = null;
-  if (!renderer || !surface) return;
+  if (!renderer || !surface || !visible || disposed) return;
 
   const tickNow = performance.now();
   const elapsedS = Math.min(0.25, Math.max(0, (tickNow - lastTickPerfMs) / 1000));
@@ -253,18 +290,30 @@ async function handleInit(canvas: OffscreenCanvas, w: number, h: number): Promis
     fetchBuffer(boldFontUrl),
     fetchBuffer(regularFontUrl),
   ]);
+  if (disposed) return;
   ck = instance;
   fonts = new Fonts(ck, boldBuf, regularBuf);
-  const webglSurface = ck.MakeWebGLCanvasSurface(canvas);
-  const gpu = webglSurface !== null;
-  surface = webglSurface ?? ck.MakeSWCanvasSurface(canvas);
-  if (!surface) throw new Error('CanvasKit could not create a canvas surface.');
+  target = new CanvasSurface(ck, canvas);
+  surface = target.resize(width, height);
   renderer = new CanvasKitRenderer(ck, fonts);
-  workerSelf.postMessage({ type: 'ready', gpu });
+  workerSelf.postMessage({ type: 'ready', gpu: target.gpu });
 }
 
 function applyConfigure(seekToMs: number | null): void {
-  if (!renderer || !currentLyrics || !currentParams || !currentStyle) return;
+  if (!renderer || !target || !currentLyrics || !currentParams || !currentStyle) return;
+  if (seekToMs !== null) pendingSeekMs = seekToMs;
+  const revision = ++configureRevision;
+  if (currentVisualization?.mode === 'chroma' && !renderer.chromaReady) {
+    void renderer
+      .prepareChroma()
+      .then(() => {
+        if (revision === configureRevision && !disposed) applyConfigure(null);
+      })
+      .catch((error: unknown) => {
+        if (revision === configureRevision && !disposed) reportError(error);
+      });
+    return;
+  }
   const spec: SceneSpec = {
     lyrics: currentLyrics,
     coverBytes: currentCoverBytes,
@@ -276,45 +325,65 @@ function applyConfigure(seekToMs: number | null): void {
     clipStartMs: rangeStartMs,
     fxPlan: currentFxPlan,
     fxDebug: currentFxDebug,
+    ...(currentVisualization && { visualization: currentVisualization }),
   };
+  surface = null;
+  surface = target.resize(width, height);
   renderer.configure(spec);
-  if (
-    lastPaletteCover === undefined ||
-    !sameBytes(lastPaletteCover, currentCoverBytes) ||
-    lastPaletteDemo !== currentDemoLabel
-  ) {
-    lastPaletteCover = currentCoverBytes;
-    lastPaletteDemo = currentDemoLabel;
-    workerSelf.postMessage({ type: 'palette', palette: renderer.coverPalette(5) });
+  if (lastPaletteRevision !== coverRevision) {
+    lastPaletteRevision = coverRevision;
+    workerSelf.postMessage({ type: 'palette', palette: renderer.coverPalette(5), coverRevision });
   }
-  if (seekToMs !== null) renderer.seek(seekToMs);
+  if (pendingSeekMs !== null) {
+    renderer.seek(pendingSeekMs);
+    pendingSeekMs = null;
+  }
+  drawnProjectRevision = projectRevision;
+  drawnMode = currentVisualization?.mode ?? 'standard';
   needsDraw = true;
   wake();
+}
+
+function reportError(error: unknown): void {
+  stopTick();
+  workerSelf.postMessage({
+    type: 'error',
+    message: error instanceof Error ? error.message : String(error),
+  });
 }
 
 function handleMessage(msg: WorkerRequest): void {
   switch (msg.type) {
     case 'init': {
-      void handleInit(msg.canvas, msg.width, msg.height).catch((err: unknown) => {
-        workerSelf.postMessage({
-          type: 'error',
-          message: err instanceof Error ? err.message : String(err),
-        });
-      });
+      void handleInit(msg.canvas, msg.width, msg.height).catch(reportError);
       return;
     }
     case 'configure': {
-      const firstInit = currentLyrics === null;
-      currentLyrics = msg.lyrics;
-      currentCoverBytes = msg.coverBytes ? new Uint8Array(msg.coverBytes) : null;
+      const firstInit = projectRevision !== msg.projectRevision;
+      if (firstInit) {
+        if (!msg.lyrics) throw new Error('Preview could not load the project lyrics.');
+        currentLyrics = msg.lyrics;
+        projectRevision = msg.projectRevision;
+        playing = false;
+        accS = 0;
+      }
+      if (coverRevision !== msg.coverRevision) {
+        currentCoverBytes = msg.coverBytes ? new Uint8Array(msg.coverBytes) : null;
+        coverRevision = msg.coverRevision;
+      }
+      const modeChanged = currentVisualization?.mode !== msg.visualization?.mode;
+      const sizeChanged = width !== msg.width || height !== msg.height;
+      width = msg.width;
+      height = msg.height;
       currentDemoLabel = msg.demoCoverLabel;
       currentParams = msg.params;
       currentStyle = msg.style;
       currentFxPlan = msg.fxPlan;
       currentFxDebug = msg.fxDebug;
+      currentVisualization = msg.visualization;
       rangeStartMs = msg.rangeStartMs;
       rangeEndMs = Math.max(msg.rangeStartMs + 1, msg.rangeEndMs);
-      if (firstInit) {
+      if (firstInit || modeChanged || sizeChanged) {
         drawSamples.length = 0;
         halfRate = false;
         skipDraw = false;
@@ -337,6 +406,9 @@ function handleMessage(msg: WorkerRequest): void {
       lastTickPerfMs = now;
       accS = 0;
       renderer.seek(rangeStartMs + clamped);
+      if (projectRevision !== drawnProjectRevision || pendingSeekMs !== null) {
+        pendingSeekMs = rangeStartMs + clamped;
+      }
       needsDraw = true;
       wake();
       return;
@@ -357,6 +429,20 @@ function handleMessage(msg: WorkerRequest): void {
     case 'audioClock': {
       lastAudioSyncOffsetMs = msg.offsetMs;
       lastAudioSyncPerfMs = performance.now();
+      return;
+    }
+    case 'visibility': {
+      visible = msg.visible;
+      if (!visible) stopTick();
+      else {
+        if (playing && clockMode === 'audio' && renderer) {
+          lastAudioSyncOffsetMs = msg.offsetMs;
+          lastAudioSyncPerfMs = performance.now();
+          renderer.seek(rangeStartMs + msg.offsetMs);
+          needsDraw = true;
+        }
+        wake();
+      }
       return;
     }
     case 'renderThumb': {
@@ -392,18 +478,25 @@ function handleMessage(msg: WorkerRequest): void {
       return;
     }
     case 'dispose': {
+      disposed = true;
       stopTick();
       renderer?.dispose();
       renderer = null;
-      surface?.dispose();
+      target?.dispose();
+      target = null;
       surface = null;
       fonts?.dispose();
       fonts = null;
       ck = null;
+      workerSelf.postMessage({ type: 'disposed' });
     }
   }
 }
 
 workerSelf.onmessage = (event: MessageEvent<WorkerRequest>) => {
-  handleMessage(event.data);
+  try {
+    handleMessage(event.data);
+  } catch (error) {
+    reportError(error);
+  }
 };

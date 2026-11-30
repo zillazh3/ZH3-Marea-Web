@@ -47,6 +47,20 @@ export function lineText(line: Pick<Line, 'syllables'>): string {
     .trim();
 }
 
+export function wordGroups(syllables: readonly Syllable[]): Syllable[][] {
+  const groups: Syllable[][] = [];
+  let current: Syllable[] = [];
+  for (const syllable of syllables) {
+    current.push(syllable);
+    if (syllable.wordEnd) {
+      groups.push(current);
+      current = [];
+    }
+  }
+  if (current.length > 0) groups.push(current);
+  return groups;
+}
+
 export function interludesOf(lyrics: Lyrics): Interlude[] {
   const out: Interlude[] = [];
   let prevEnd = 0;

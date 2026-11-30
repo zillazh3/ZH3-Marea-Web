@@ -3,15 +3,16 @@
     checked: boolean;
     label: string;
     disabled?: boolean;
+    role?: 'switch' | 'menuitemcheckbox';
     onchange: (checked: boolean) => void;
   }
 
-  const { checked, label, disabled = false, onchange }: Props = $props();
+  const { checked, label, disabled = false, role = 'switch', onchange }: Props = $props();
 </script>
 
 <button
   type="button"
-  role="switch"
+  {role}
   aria-checked={checked}
   aria-label={label}
   {disabled}

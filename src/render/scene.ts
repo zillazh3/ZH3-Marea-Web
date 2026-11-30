@@ -21,6 +21,7 @@ import { WordfxRenderCaches } from './wordfx/caches';
 import {
   buildWordFxMap,
   drawSceneFxWord,
+  drawSceneKineticWord,
   isWordFxIdle,
   type WordFxAttachment,
 } from './wordfx/carrier';
@@ -52,6 +53,8 @@ import {
   type Fonts,
 } from './text';
 import { drawWord } from './wordDraw';
+import { KineticLines, KIN_PAD_EM } from './oleaje';
+import type { KineticPlanData } from './visualization';
 
 const BLOOM: readonly (readonly [number, number])[] = [
   [0.28, 0.16],
@@ -120,6 +123,9 @@ export class Scene {
   private probe: BackdropProbe | null = null;
   private readonly lineIndexByRef = new Map<object, number>();
   private disposed = false;
+  private kineticPlan: KineticPlanData | null = null;
+  private kinetic: KineticLines | null = null;
+  private readonly kineticItems = new Set<Item>();
 
   clipStartMs: number | null = null;
 
@@ -228,6 +234,23 @@ export class Scene {
   private getFxCaches(): WordfxRenderCaches {
     this.fxCaches ??= new WordfxRenderCaches(this.ck);
     return this.fxCaches;
+  }
+
+  setKinetic(plan: KineticPlanData | null): void {
+    if (this.kineticPlan === plan) return;
+    this.kineticPlan = plan;
+    this.kinetic?.clear();
+    this.kineticItems.clear();
+    if (!plan) return;
+    for (const item of this.engine.items) {
+      if (!item.line) continue;
+      const li = this.lineIndexByRef.get(item.line);
+      if (
+        li !== undefined &&
+        item.words.some((w) => !w.bg && plan[`${String(li)}:${String(w.wordIndex)}`])
+      )
+        this.kineticItems.add(item);
+    }
   }
 
   private getProbe(): BackdropProbe {
@@ -461,7 +484,7 @@ export class Scene {
   private drawItem(canvas: Canvas, item: Item): void {
     if (item.isGap && item.groupOpacity < 0.001) return;
     const sigma = item.blur * this.k;
-    const m = 0.6 * this.size + 3 * sigma;
+    const m = (0.6 + (this.kineticItems.has(item) ? KIN_PAD_EM : 0)) * this.size + 3 * sigma;
     if (item.y.p + item.h < -m || item.y.p > this.stage.h + m) return;
 
     const ck = this.ck;
@@ -502,7 +525,7 @@ export class Scene {
     const ba = dim + (1 - dim) * item.act;
     const da = dim + (TUNING.unsungAlphaActive - dim) * item.act;
     const bloom = this.bloomFilter(size, item.act);
-    const m = (BLOOM[0]?.[0] ?? 0.28) * size * 2;
+    const m = ((BLOOM[0]?.[0] ?? 0.28) * 2 + (this.kineticItems.has(item) ? KIN_PAD_EM : 0)) * size;
     const top = PAD_V * size;
 
     if (bloom) {
@@ -571,6 +594,18 @@ export class Scene {
     const fxActive = plan !== null && plan.intensity > 0.0;
     const tNow = this.engine.t;
     const strainNow = fxActive ? planStrainAt(plan, tNow) : 0.0;
+    let kineticViews = null;
+    if (this.kineticPlan && this.kineticItems.has(item) && rows === lay.main && item.line) {
+      this.kinetic ??= new KineticLines(this.fonts, this.getFxCaches());
+      kineticViews = this.kinetic.views(
+        item,
+        lay,
+        this.lineIndexByRef.get(item.line) ?? -1,
+        this.kineticPlan,
+        tNow,
+        this.engine.params.reduce,
+      );
+    }
     const fxEnv = fxActive
       ? {
           ck: this.ck,
@@ -593,14 +628,29 @@ export class Scene {
       const x0 = item.duet ? lay.width - lay.padR - rw : lay.padL;
       const lt = top + ri * LINE_H * size;
       for (const box of row) {
+        const kinetic = kineticViews?.get(box.word) ?? null;
         const attach = fxEnv ? this.fxByWord.get(box.word) : undefined;
         const fxItem = attach?.fx ?? attach?.fxLayer ?? null;
         if (
           fxEnv === null ||
           fxItem === null ||
-          isWordFxIdle(box.word, fxItem, tNow, strainNow, this.fxDebug)
+          (!kinetic && isWordFxIdle(box.word, fxItem, tNow, strainNow, this.fxDebug))
         ) {
-          drawWord(wordCtx, canvas, box.word, x0 + box.x, lt, box.width, size, ba, da);
+          if (kinetic)
+            drawSceneKineticWord(
+              wordCtx,
+              this.getFxCaches(),
+              canvas,
+              item,
+              box.word,
+              kinetic,
+              x0 + box.x,
+              lt,
+              size,
+              ba,
+              da,
+            );
+          else drawWord(wordCtx, canvas, box.word, x0 + box.x, lt, box.width, size, ba, da);
           continue;
         }
         drawSceneFxWord(
@@ -615,6 +665,7 @@ export class Scene {
           ba,
           da,
           strainNow,
+          kinetic,
         );
         if (this.fxDebug && attach?.fx) {
           drawDebugLabel(
@@ -635,6 +686,8 @@ export class Scene {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.kinetic?.clear();
+    this.kinetic = null;
     this.fxCaches?.dispose();
     this.fxCaches = null;
     this.probe?.dispose();

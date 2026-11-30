@@ -2,6 +2,7 @@ import type { Params } from '@/engine/params';
 import type { FxPlanData } from '@/engine/wordfx/fxtypes';
 import type { LyricsWithCredit } from '@/render/scene';
 import type { Style } from '@/render/style';
+import type { Visualization } from '@/render/visualization';
 import type { ExportMarker } from './presets';
 
 export type ExportWorkerErrorCode =
@@ -30,6 +31,7 @@ export interface ExportWorkerJob {
   readonly audioRight: ArrayBuffer | null;
   readonly audioSampleRate: number;
   readonly fxPlan?: FxPlanData | null;
+  readonly visualization?: Visualization;
   readonly opfsName: string | null;
   /** Optional pre-encode frame indices to FNV-hash (determinism test). */
   readonly hashFrameIndices?: readonly number[];

@@ -120,6 +120,10 @@ export function saveLastLook(storage: Pick<Storage, 'setItem'>, editor: JsonObje
   delete look.first;
   delete look.last;
   delete look.audio_source;
+  delete look.lyrics_visualization;
+  delete look.chroma_colors;
+  delete look.chroma_atmosphere;
+  delete look.oleaje;
   delete fxLook.overrides;
   try {
     storage.setItem(LAST_LOOK_KEY, JSON.stringify({ ...look, fx: fxLook }));

@@ -1,4 +1,5 @@
 import { defaultParams, type Params } from '@/engine/params';
+import { contrastRatio } from '@/engine/wordfx/contrast';
 import type { FxPlanData, Rgb } from '@/engine/wordfx/fxtypes';
 import { applyAudioFadeOut } from '@/export/audio';
 import {
@@ -14,6 +15,7 @@ import { AudioMasterClock } from '@/features/audio/clock';
 import { decodeAudioBytes, slicePaddedSegment, type DecodedAudio } from '@/features/audio/local';
 import { ExportError } from '@/features/exports/errors';
 import { suggestHooks, type HookSuggestion } from '@/features/hooks/analyze';
+import { readOleajeStore, readProjectOleaje, writeProjectOleaje } from '@/features/kinetic/store';
 import { demoLyrics } from '@/features/lyrics/demo';
 import { lyricsSyncQuality, type SyncQuality } from '@/features/lyrics/model';
 import type { PresetEntry } from '@/features/presets/builtins';
@@ -36,13 +38,23 @@ import {
   type AudioSourceMode,
 } from '@/features/projects/editorLook';
 import type { ClipProject } from '@/features/projects/project';
+import {
+  restoreVisualization,
+  serializeVisualization,
+  type VisualizationSettings,
+} from '@/features/projects/visualization';
 import { toneFor } from '@/features/storage/meta';
 import { opfsAvailable, readFile, writeFile } from '@/features/storage/opfs';
 import { presetStore } from '@/features/storage/presets';
 import { projectStore } from '@/features/storage/projects';
-import { PreviewClient } from '@/render/previewClient';
+import { buildKineticPlan } from '@/features/wordfx/kineticPlan';
+import { PreviewClient, type PreviewPosition } from '@/render/previewClient';
+import { parseAtmosphereOptions, type AtmosphereOptions } from '@/render/chroma/atmosphere-options';
+import { buildIntensity } from '@/render/chroma/intensity';
+import { readMood } from '@/render/chroma/mood';
 import type { LyricsWithCredit } from '@/render/scene';
 import { defaultStyle } from '@/render/style';
+import type { Visualization, VisualizationMode } from '@/render/visualization';
 import { decodeCoverPng, isCoverSizeAllowed } from '@/shared/imageSize';
 import { describeError } from '../errors';
 import { i18n } from '../i18n.svelte';
@@ -116,6 +128,7 @@ export class EditorController {
   durationMs = $state(1000);
   previewReady = $state(false);
   previewError = $state('');
+  private presented = $state.raw<Pick<PreviewPosition, 'mode' | 'width' | 'height'> | null>(null);
   halfRate = $state(false);
 
   audio = $state.raw<DecodedAudio | null>(null);
@@ -128,13 +141,24 @@ export class EditorController {
   fxDebug = $state(false);
   syncQuality = $state<SyncQuality>('syllable');
   exportOptions = $state.raw<EditorExportOptions>(DEFAULT_EXPORT_OPTIONS);
+  visualization = $state.raw<VisualizationSettings>(restoreVisualization({}));
 
   private project: ClipProject | null = null;
   private projectId: string | null = null;
-  private lyricsSpec: LyricsWithCredit | null = null;
+  private lyricsSpec = $state.raw<LyricsWithCredit | null>(null);
   private coverBytes: Uint8Array | null = null;
   private coverPalette: Rgb[] = [];
   private readonly wordfx = new WordfxBridge();
+  private readonly oleajeStore = readOleajeStore();
+  private chromaFxPlan = $state.raw<FxPlanData | null>(null);
+  private intensityCache: {
+    lyrics: LyricsWithCredit | null;
+    audio: DecodedAudio | null;
+    rmsLen: number;
+    rmsRate: number;
+    audioOffsetMs: number;
+    result: { values: Float32Array; hasAudio: boolean };
+  } | null = null;
   private client: PreviewClient | null = null;
   private readonly audioClock = new AudioMasterClock();
   private audioRafId: number | null = null;
@@ -145,9 +169,12 @@ export class EditorController {
   private thumbToken = 0;
   private loadToken = 0;
   private coverToken = 0;
+  private projectRevision = 0;
 
   openProject(project: ClipProject, id: string | null): void {
     this.coverToken += 1;
+    this.projectRevision += 1;
+    this.presented = null;
     this.stopAudioPlayback();
     this.playing = false;
     this.project = project;
@@ -163,6 +190,8 @@ export class EditorController {
     this.coverBytes = decodeCoverPng(project.coverPngB64);
     this.coverPalette = [];
     this.wordfx.reset();
+    this.chromaFxPlan = null;
+    this.intensityCache = null;
     this.hoverRange = null;
     this.audio = null;
     this.audioMissing = false;
@@ -179,6 +208,7 @@ export class EditorController {
     this.look = restored.look;
     this.audioSource = restored.audioSource;
     this.appliedPreset = restored.preset;
+    this.visualization = restoreVisualization(project.editor);
     this.offsetMs = 0;
     const [r0, r1] = clipRangeMs(project, this.first, this.last);
     this.durationMs = Math.max(1, r1 - r0);
@@ -220,7 +250,7 @@ export class EditorController {
       this.audio = decoded;
       this.audioMissing = false;
       this.audioClock.setAudio(decoded);
-      if (preferences.value.wordfxExperimental) this.configureWorker();
+      if (this.usesWordfx()) this.configureWorker();
     } catch {
       if (token === this.loadToken) this.audioMissing = true;
     } finally {
@@ -232,6 +262,7 @@ export class EditorController {
     this.client?.dispose();
     this.previewReady = false;
     this.previewError = '';
+    this.presented = null;
     try {
       this.client = new PreviewClient(canvas, PREVIEW_W, PREVIEW_H, {
         onReady: () => {
@@ -243,6 +274,14 @@ export class EditorController {
           this.previewError = msg;
         },
         onPosition: (pos) => {
+          const { mode, width, height } = pos;
+          if (
+            this.presented?.mode !== mode ||
+            this.presented.width !== width ||
+            this.presented.height !== height
+          ) {
+            this.presented = { mode, width, height };
+          }
           this.halfRate = pos.halfRate;
           if (!(this.playing && this.audioSource === 'local' && this.audio)) {
             this.offsetMs = pos.offsetMs;
@@ -252,12 +291,18 @@ export class EditorController {
         },
         onCoverPalette: (palette) => {
           this.coverPalette = palette;
-          if (preferences.value.wordfxExperimental) this.configureWorker();
+          if (this.usesWordfx()) this.configureWorker();
         },
       });
     } catch (err) {
       this.previewError = err instanceof Error ? err.message : 'Preview unavailable';
     }
+  }
+
+  detachCanvas(): void {
+    this.client?.dispose();
+    this.client = null;
+    this.previewReady = false;
   }
 
   private buildActiveFxPlan(look: LookState): FxPlanData | null {
@@ -275,7 +320,61 @@ export class EditorController {
     });
   }
 
+  private usesWordfx(): boolean {
+    return preferences.value.wordfxExperimental || this.visualization.mode !== 'standard';
+  }
+
+  private renderOptions(look: LookState): {
+    visualization: Visualization;
+    fxPlan: FxPlanData | null;
+  } {
+    const { mode, chromaColors, atmosphere } = this.visualization;
+    const fxPlan = mode === 'chroma' ? null : this.buildActiveFxPlan(look);
+    const project = this.project;
+    if (!project) return { visualization: { mode }, fxPlan };
+    const overrides = readProjectOleaje(project.editor);
+    if (
+      mode === 'standard' &&
+      (!preferences.value.wordfxExperimental ||
+        !this.oleajeStore.enabled ||
+        this.syncQuality === 'static' ||
+        look.fx.fxIntensity <= 0)
+    ) {
+      return { visualization: { mode }, fxPlan };
+    }
+    const semantic =
+      fxPlan ??
+      this.wordfx.buildPlan({
+        lyrics: project.lyrics,
+        title: project.title,
+        artist: project.artist,
+        palette: this.coverPalette,
+        fx: mode === 'chroma' ? { fxIntensity: 1, adaptBg: false } : look.fx,
+        audio: this.audio,
+        audioOffsetMs: project.audioOffsetMs,
+      });
+    const kinetic =
+      this.syncQuality === 'static'
+        ? {}
+        : buildKineticPlan(
+            project.lyrics,
+            semantic,
+            'lyric-semantics',
+            project.track?.id ?? `${project.title}|${project.artist}`,
+            { store: this.oleajeStore, overrides },
+          );
+    return mode === 'chroma'
+      ? { visualization: { mode, colors: chromaColors, kinetic, atmosphere }, fxPlan: semantic }
+      : { visualization: { mode, kinetic }, fxPlan: semantic };
+  }
+
   private effectiveParams(params: Params): Params {
+    if (
+      (this.visualization.mode === 'chroma' || this.oleajeStore.enabled) &&
+      systemReducesMotion()
+    ) {
+      params = { ...params, reduce: true };
+    }
     if (this.syncQuality === 'static') {
       return { ...params, float: false, vib: false, emph: false, motion: 'clasico' };
     }
@@ -286,11 +385,22 @@ export class EditorController {
   }
 
   private configureWorker(): void {
-    if (!this.client || !this.previewReady || !this.project || !this.lyricsSpec) return;
+    if (!this.project || !this.lyricsSpec) return;
+    if (!this.client || !this.previewReady) {
+      this.chromaFxPlan =
+        this.visualization.mode === 'chroma' ? this.renderOptions(this.look).fxPlan : null;
+      return;
+    }
     const [rangeStartMs, rangeEndMs] = clipRangeMs(this.project, this.first, this.last);
     this.durationMs = Math.max(1, rangeEndMs - rangeStartMs);
     const activeFx = preferences.value.wordfxExperimental && this.syncQuality === 'syllable';
+    const { width, height } = this.previewDimensions;
+    const render = this.renderOptions(this.look);
+    this.chromaFxPlan = render.visualization.mode === 'chroma' ? render.fxPlan : null;
     this.client.configure({
+      projectRevision: this.projectRevision,
+      width,
+      height,
       lyrics: this.lyricsSpec,
       coverBytes: this.coverBytes,
       demoCoverLabel:
@@ -299,8 +409,8 @@ export class EditorController {
       style: this.look.style,
       rangeStartMs,
       rangeEndMs,
-      fxPlan: activeFx ? this.buildActiveFxPlan(this.look) : null,
-      fxDebug: activeFx && this.fxDebug,
+      ...render,
+      fxDebug: activeFx && this.fxDebug && this.visualization.mode !== 'chroma',
     });
   }
 
@@ -488,6 +598,113 @@ export class EditorController {
     this.exportOptions = opts;
   }
 
+  get visualizationFormat(): ExportFormatId {
+    return this.visualization.chromaFormat;
+  }
+
+  get previewDimensions(): { width: number; height: number } {
+    if (this.visualization.mode === 'standard') return { width: PREVIEW_W, height: PREVIEW_H };
+    const { width, height } = EXPORT_PRESETS[this.visualizationFormat];
+    return { width: width / 2, height: height / 2 };
+  }
+
+  get previewPending(): boolean {
+    const { width, height } = this.previewDimensions;
+    return (
+      this.presented?.mode !== this.visualization.mode ||
+      this.presented.width !== width ||
+      this.presented.height !== height
+    );
+  }
+
+  setVisualization(mode: VisualizationMode): void {
+    if (mode === this.visualization.mode) return;
+    this.previewError = '';
+    this.updateVisualization({ mode });
+  }
+
+  setPreviewVisible(visible: boolean): void {
+    const offset =
+      this.playing && this.isAudioMaster() ? this.audioClock.currentClipOffsetMs() : this.offsetMs;
+    this.client?.setVisible(visible, Math.min(this.durationMs, offset));
+  }
+
+  setVisualizationFormat(format: ExportFormatId): void {
+    if (this.visualization.mode === 'standard' || format === this.visualizationFormat) return;
+    this.updateVisualization({ chromaFormat: format });
+  }
+
+  get detectedAtmosphereMood(): ReturnType<typeof readMood> {
+    return readMood(this.chromaFxPlan);
+  }
+
+  get songTimeSeconds(): number {
+    if (!this.project) return 0;
+    return (clipRangeMs(this.project, this.first, this.last)[0] + this.offsetMs) / 1000;
+  }
+
+  seekSongSeconds(time: number): void {
+    if (this.project)
+      this.flushScrub(time * 1000 - clipRangeMs(this.project, this.first, this.last)[0]);
+  }
+
+  get atmosphereIntensity(): { values: Float32Array; hasAudio: boolean } {
+    const plan = this.chromaFxPlan;
+    const lyrics = this.lyricsSpec;
+    const rmsLen = plan?.rms.length ?? 0;
+    const rmsRate = plan?.rmsRate ?? 0;
+    const audioOffsetMs = plan?.audioOffsetMs ?? 0;
+    const cached = this.intensityCache;
+    if (
+      cached?.lyrics === lyrics &&
+      cached.audio === this.audio &&
+      cached.rmsLen === rmsLen &&
+      cached.rmsRate === rmsRate &&
+      cached.audioOffsetMs === audioOffsetMs
+    ) {
+      return cached.result;
+    }
+    const result = {
+      values: buildIntensity(lyrics ?? { lines: [] }, plan),
+      hasAudio: rmsLen > 0,
+    };
+    this.intensityCache = {
+      lyrics,
+      audio: this.audio,
+      rmsLen,
+      rmsRate,
+      audioOffsetMs,
+      result,
+    };
+    return result;
+  }
+
+  setAtmosphere(patch: Partial<AtmosphereOptions>): void {
+    this.updateVisualization({
+      atmosphere: parseAtmosphereOptions({ ...this.visualization.atmosphere, ...patch }),
+    });
+  }
+
+  useChromaArtworkColors(): void {
+    const background: Rgb = (this.coverBytes ? this.coverPalette[0] : undefined) ?? [255, 185, 143];
+    const white: Rgb = [255, 255, 255];
+    const black: Rgb = [0, 0, 0];
+    const lyrics = contrastRatio(white, background) >= 4.5 ? white : black;
+    this.updateVisualization({
+      chromaColors: { ...this.visualization.chromaColors, background, lyrics, accent: null },
+    });
+  }
+
+  resetChromaColors(): void {
+    this.updateVisualization({ chromaColors: {} });
+  }
+
+  private updateVisualization(patch: Partial<VisualizationSettings>): void {
+    this.visualization = { ...this.visualization, ...patch };
+    this.configureWorker();
+    this.markDirty();
+  }
+
   suggestHooksFor(targetsS: readonly number[]): {
     results: Record<number, readonly HookSuggestion[]>;
     usedAudio: boolean;
@@ -587,6 +804,7 @@ export class EditorController {
     for (const byte of bytes) bin += String.fromCharCode(byte);
     this.project.coverPngB64 = btoa(bin);
     this.coverBytes = bytes;
+    this.coverPalette = [];
     this.updatePlayerTrack();
     this.configureWorker();
     this.markDirty();
@@ -618,7 +836,7 @@ export class EditorController {
       this.audio = decoded;
       this.audioSource = 'local';
       this.audioClock.setAudio(decoded);
-      if (preferences.value.wordfxExperimental) this.configureWorker();
+      if (this.usesWordfx()) this.configureWorker();
       this.markDirty();
     } catch (error) {
       notifications.show(describeError(i18n.m, error), 'error');
@@ -631,7 +849,7 @@ export class EditorController {
     if (!this.project) return;
     this.project.audioOffsetMs = offsetMs;
     this.audioClock.updateOffset(offsetMs);
-    if (preferences.value.wordfxExperimental) this.configureWorker();
+    if (this.usesWordfx()) this.configureWorker();
     this.markDirty();
   }
 
@@ -782,8 +1000,6 @@ export class EditorController {
     );
     const demoCoverLabel =
       this.project.title === 'Marea de luz' && this.project.artist === 'Demo · letra original';
-    const fxPlan = this.buildActiveFxPlan(look);
-
     exportQueue.enqueue({
       title: this.project.title,
       artist: this.project.artist,
@@ -801,7 +1017,7 @@ export class EditorController {
       marker: options.marker,
       audioSamples,
       audioSampleRate: this.audio ? this.audio.sampleRate : EXPORT_AUDIO_RATE,
-      fxPlan,
+      ...this.renderOptions(look),
     });
     return true;
   }
@@ -871,6 +1087,8 @@ export class EditorController {
 
   private markDirty(): void {
     if (!this.project) return;
+    const oleaje = readProjectOleaje(this.project.editor);
+    if (oleaje.defaultPreset) this.project.editor = writeProjectOleaje(this.project.editor, oleaje);
     this.project.editor = serializeEditorState(this.project.editor, {
       first: this.first,
       last: this.last,
@@ -878,6 +1096,7 @@ export class EditorController {
       audioSource: this.audioSource,
       preset: this.appliedPreset,
     });
+    Object.assign(this.project.editor, serializeVisualization(this.visualization));
     if (this.saveTimer !== null) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       this.flushSave();
@@ -907,6 +1126,9 @@ export class EditorController {
     this.saveTimer = null;
     this.project = null;
     this.projectId = null;
+    this.lyricsSpec = null;
+    this.chromaFxPlan = null;
+    this.intensityCache = null;
   }
 
   dispose(): void {

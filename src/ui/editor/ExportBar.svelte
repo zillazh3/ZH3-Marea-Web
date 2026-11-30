@@ -8,6 +8,7 @@
     type ExportMode,
     type ExportOutroMs,
   } from '@/export/presets';
+  import OptionSelect from '../components/OptionSelect.svelte';
   import Segmented from '../components/Segmented.svelte';
   import { i18n } from '../i18n.svelte';
   import Icon from '../icons/Icon.svelte';
@@ -70,7 +71,10 @@
 
   const initial = loadPrefs();
   let mode = $state<ExportMode>(initial.mode);
-  let format = $state<ExportFormatId>(initial.format);
+  let standardFormat = $state<ExportFormatId>(initial.format);
+  const format = $derived(
+    editor.visualization.mode === 'standard' ? standardFormat : editor.visualizationFormat,
+  );
   let marker = $state<ExportMarker>(initial.marker);
   let outroMs = $state<ExportOutroMs>(initial.outroMs);
   let menuOpen = $state(false);
@@ -81,6 +85,7 @@
   });
 
   const m = $derived(i18n.m.editor.exportBar);
+  const formatOptions = $derived(FORMATS.map((value) => ({ value, label: m.formats[value] })));
   const modeOptions = $derived(
     EXPORT_MODES.map((value) => ({
       value,
@@ -97,14 +102,15 @@
   );
 
   function persist(): void {
-    savePrefs({ mode, format, marker, outroMs });
+    savePrefs({ mode, format: standardFormat, marker, outroMs });
   }
 
-  function onFormatChange(event: Event & { currentTarget: HTMLSelectElement }): void {
-    const val = event.currentTarget.value as ExportFormatId;
-    if (FORMATS.includes(val)) {
-      format = val;
+  function onFormatChange(value: ExportFormatId): void {
+    if (editor.visualization.mode === 'standard') {
+      standardFormat = value;
       persist();
+    } else {
+      editor.setVisualizationFormat(value);
     }
   }
 
@@ -143,11 +149,14 @@
     />
   </div>
 
-  <select class="format-select" aria-label={m.formatLabel} value={format} onchange={onFormatChange}>
-    {#each FORMATS as fmt (fmt)}
-      <option value={fmt}>{m.formats[fmt]}</option>
-    {/each}
-  </select>
+  <div class="format-select">
+    <OptionSelect
+      label={m.formatLabel}
+      options={formatOptions}
+      value={format}
+      onchange={onFormatChange}
+    />
+  </div>
 
   <div class="summary">{summaryText}</div>
 
@@ -218,8 +227,7 @@
 
 <style>
   .export-bar {
-    position: sticky;
-    bottom: var(--space-3);
+    position: relative;
     z-index: 5;
     margin-top: var(--space-4);
     display: flex;
@@ -241,18 +249,7 @@
   }
 
   .format-select {
-    height: 36px;
-    padding: 0 var(--space-3);
-    border-radius: var(--r-ctl);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    color: var(--text);
-    font-size: var(--fs-sm);
-    outline: none;
-  }
-
-  .format-select:focus {
-    border-color: var(--accent);
+    max-width: 100%;
   }
 
   .summary {

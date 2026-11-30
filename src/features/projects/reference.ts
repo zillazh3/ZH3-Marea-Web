@@ -1,9 +1,11 @@
 import { lyricsKind, type Lyrics } from '@/features/lyrics/model';
+import { readProjectOleaje, writeProjectOleaje } from '@/features/kinetic/store';
 import { isRecord, type JsonObject } from '@/shared/json';
 import type { LyricsDelivery } from '@/shared/lyricsAttribution';
 import { crc32Utf8 } from '@/shared/pycompat';
 import { clampVerseRange, DEFAULT_VERSES } from './editorLook';
 import { DEFAULT_BACKGROUND, DEFAULT_CINEMATIC, type ClipProject } from './project';
+import { restoreVisualization, serializeVisualization } from './visualization';
 
 export const REFERENCE_SCHEMA = 'marea.web-reference';
 export const REFERENCE_VERSION = 1;
@@ -129,6 +131,13 @@ export function safeReferenceEditor(raw: unknown): JsonObject {
   if (isRecord(raw.params)) result.params = scalarFields(raw.params, PARAM_FIELDS);
   if (isRecord(raw.fx))
     result.fx = scalarFields(raw.fx, { enabled: false, fx_intensity: 0, adapt_bg: false });
+  const visualization = serializeVisualization(restoreVisualization(raw));
+  if (isRecord(raw.lyrics_visualization))
+    result.lyrics_visualization = visualization.lyrics_visualization;
+  if (isRecord(raw.chroma_colors)) result.chroma_colors = visualization.chroma_colors;
+  if (isRecord(raw.chroma_atmosphere)) result.chroma_atmosphere = visualization.chroma_atmosphere;
+  const oleaje = readProjectOleaje(raw);
+  if (isRecord(raw.oleaje) || oleaje.defaultPreset) return writeProjectOleaje(result, oleaje);
   return result;
 }
 

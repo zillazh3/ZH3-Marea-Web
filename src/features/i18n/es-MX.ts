@@ -15,6 +15,7 @@ export const esMX = {
     home: 'Inicio',
     search: 'Buscar',
     editor: 'Editor',
+    oleaje: 'Oleaje',
     library: 'Biblioteca',
     exports: 'Exportaciones',
     settings: 'Ajustes',
@@ -128,6 +129,13 @@ export const esMX = {
     goHome: 'Ir a Inicio',
     untitled: 'Sin título',
     previewLabel: 'Vista previa del clip',
+    visualization: {
+      mode: 'Visualización de letras',
+      standard: 'Estándar',
+      chroma: 'Chroma Kinetic',
+      artworkColors: 'Usar colores de portada',
+      resetColors: 'Restablecer colores de Chroma',
+    },
     previewLoading: 'Cargando motor gráfico…',
     previewError: 'No pude iniciar la vista previa en este navegador.',
     play: 'Reproducir',
@@ -141,7 +149,7 @@ export const esMX = {
     resetLook: 'Reiniciar por defecto',
     resetDone: 'Ajustes restablecidos',
     undo: 'Deshacer',
-    lineFallbackNote: 'Sincronización por línea: los efectos por palabra están desactivados.',
+    lineFallbackNote: 'Sincronización por línea con tiempos de palabra aproximados.',
     staticFallbackNote:
       'Letra estática sin tiempos: renderizado estático y sin efectos por palabra.',
     tabs: {
@@ -150,6 +158,7 @@ export const esMX = {
       audio: 'Audio',
       watermark: 'Marca de agua',
       hooks: 'Anzuelo',
+      atmosphere: 'Atmósfera',
     },
     style: {
       presets: 'Corrientes',

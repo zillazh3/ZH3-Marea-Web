@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Component } from 'svelte';
+  import { i18n } from './i18n.svelte';
   import { router } from './router/router.svelte';
   import type { RouteId } from './router/routes';
   import Editor from './screens/Editor.svelte';
@@ -10,7 +11,7 @@
   import Settings from './screens/Settings.svelte';
   import Shell from './shell/Shell.svelte';
 
-  const SCREENS: Record<RouteId, Component> = {
+  const SCREENS: Record<Exclude<RouteId, 'oleaje'>, Component> = {
     home: Home,
     search: Search,
     editor: Editor,
@@ -19,9 +20,17 @@
     settings: Settings,
   };
 
-  const Screen = $derived(SCREENS[router.current]);
+  const Screen = $derived(router.current === 'oleaje' ? null : SCREENS[router.current]);
 </script>
 
 <Shell>
-  <Screen />
+  {#if Screen}
+    <Screen />
+  {:else}
+    {#await import('./screens/Oleaje.svelte') then { default: Oleaje }}
+      <Oleaje />
+    {:catch}
+      <p role="alert">{i18n.m.errors.unknown}</p>
+    {/await}
+  {/if}
 </Shell>

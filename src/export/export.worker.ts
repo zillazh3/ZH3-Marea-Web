@@ -10,6 +10,7 @@ import {
   Quality,
   StreamTarget,
 } from 'mediabunny';
+import { CanvasSurface } from '@/render/canvasSurface';
 import boldFontUrl from '@/render/fonts/InterTight-Bold.ttf?url';
 import regularFontUrl from '@/render/fonts/InterTight-Regular.ttf?url';
 import { CanvasKitRenderer, type SceneSpec } from '@/render/renderer';
@@ -132,17 +133,8 @@ async function runExport(job: ExportWorkerJob): Promise<void> {
   }
 
   const canvas = new OffscreenCanvas(job.width, job.height);
-  const surface = ck.MakeWebGLCanvasSurface(canvas) ?? ck.MakeSWCanvasSurface(canvas);
-  if (!surface) {
-    workerSelf.postMessage({
-      type: 'error',
-      code: 'encodeFailed',
-      detail: 'CanvasKit could not create export surface',
-    });
-    return;
-  }
-
   const renderer = new CanvasKitRenderer(ck, fonts);
+  let target: CanvasSurface | null = null;
   const spec: SceneSpec = {
     lyrics: job.lyrics,
     coverBytes: job.coverBytes ? new Uint8Array(job.coverBytes) : null,
@@ -154,9 +146,8 @@ async function runExport(job: ExportWorkerJob): Promise<void> {
     clipStartMs: job.startMs,
     fxPlan: job.fxPlan ?? null,
     fxDebug: false,
+    ...(job.visualization && { visualization: job.visualization }),
   };
-  renderer.configure(spec);
-  renderer.seek(job.startMs);
 
   let opfsDir: FileSystemDirectoryHandle | null = null;
   let opfsUsedName: string | null = null;
@@ -166,6 +157,16 @@ async function runExport(job: ExportWorkerJob): Promise<void> {
   let audioSource: AudioSampleSource | null = null;
 
   try {
+    const chroma = job.visualization?.mode === 'chroma';
+    if (chroma) await renderer.prepareChroma();
+    if (isCancelled()) {
+      workerSelf.postMessage({ type: 'cancelled' });
+      return;
+    }
+    target = new CanvasSurface(ck, canvas);
+    const surface = target.resize(job.width, job.height);
+    renderer.configure(spec);
+    renderer.seek(job.startMs);
     if (!job.hashOnly && videoCodec) {
       let target: StreamTarget | BufferTarget;
       if (job.opfsName && typeof navigator !== 'undefined' && 'storage' in navigator) {
@@ -247,7 +248,8 @@ async function runExport(job: ExportWorkerJob): Promise<void> {
         return;
       }
 
-      if (i > 0) renderer.step(dt, true);
+      if (chroma) renderer.seek(job.startMs + (i * 1000) / job.fps);
+      else if (i > 0) renderer.step(dt, true);
       renderer.drawFrame(surface);
       if (i === 0 && job.marker === 'flash') {
         surface.getCanvas().clear(ck.Color4f(1, 1, 1, 1));
@@ -380,7 +382,7 @@ async function runExport(job: ExportWorkerJob): Promise<void> {
     });
   } finally {
     renderer.dispose();
-    surface.dispose();
+    target?.dispose();
   }
 }
 
@@ -390,5 +392,11 @@ workerSelf.onmessage = (event: MessageEvent<ExportWorkerRequest>) => {
     runState.cancelled = true;
     return;
   }
-  void runExport(msg.job);
+  void runExport(msg.job).catch((error: unknown) => {
+    workerSelf.postMessage({
+      type: 'error',
+      code: 'encodeFailed',
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  });
 };

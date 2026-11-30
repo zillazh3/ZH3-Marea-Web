@@ -1,4 +1,4 @@
-import { lineText, type Line, type Lyrics } from '@/engine/lyrics';
+import { lineText, wordGroups, type Line, type Lyrics } from '@/engine/lyrics';
 import { handoffOverlapS, lineBleedDonors } from '@/engine/wordfx/bleed';
 import { FX } from '@/engine/wordfx/config';
 import type { AudioStats, FxPlanData, FxWordEntry, Rgb } from '@/engine/wordfx/fxtypes';
@@ -7,7 +7,7 @@ import type { AudioAnalysis } from '../audio/analysis';
 import { blendCategories, composeAmbientFx, composeWordFx } from './composer';
 import { normalizeWord } from './lexicon';
 import { loadBundledLibrary, type WordFxLibrary } from './library';
-import { buildPhraseTable, matchLine, matchLyrics, wordGroups, type WordMatch } from './matcher';
+import { buildPhraseTable, matchLine, matchLyrics, type WordMatch } from './matcher';
 import { buildMomentum, type MomentumEvent } from './momentum';
 import { classifyProfile, globalVector, vectorAt, type SongProfile } from './profile';
 import { loadBundledRules, type WordFxRules } from './rules';

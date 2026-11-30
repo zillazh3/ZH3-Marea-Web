@@ -136,7 +136,7 @@ test.describe('dock', () => {
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThan(700);
 
     await expect(page.getByRole('button', { name: /menú/ })).toHaveCount(0);
-    await expect(nav.getByRole('link')).toHaveCount(5);
+    await expect(nav.getByRole('link')).toHaveCount(6);
   });
 
   test('reaches Ajustes from the top corner', async ({ page }) => {
@@ -149,7 +149,7 @@ test.describe('dock', () => {
     await page.setViewportSize({ width: 844, height: 390 });
     await page.goto('/app/');
     const nav = page.getByRole('navigation', { name: 'Principal' });
-    await expect(nav.getByRole('link')).toHaveCount(5);
+    await expect(nav.getByRole('link')).toHaveCount(6);
     const box = await nav.boundingBox();
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThan(330);
     await expect(page.getByRole('button', { name: /menú/ })).toHaveCount(0);

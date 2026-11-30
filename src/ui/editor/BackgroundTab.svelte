@@ -55,67 +55,82 @@
     <Button icon="image" onclick={() => void chooseCover()}>{m.chooseCover}</Button>
   </div>
 
-  <label class="slider-row">
-    <span>{m.bgBlur}</span>
-    <input
-      type="range"
-      min="20"
-      max="300"
-      aria-label={m.bgBlur}
-      value={Math.round(style.bgBlur * 100)}
-      oninput={(e) => {
-        setStyle({ bgBlur: Number(e.currentTarget.value) / 100 });
-      }}
-    />
-    <output>{style.bgBlur.toFixed(1)}×</output>
-  </label>
+  {#if editor.visualization.mode === 'chroma'}
+    <div class="cover-row chroma-colors">
+      <Button
+        onclick={() => {
+          editor.useChromaArtworkColors();
+        }}>{i18n.m.editor.visualization.artworkColors}</Button
+      >
+      <Button
+        onclick={() => {
+          editor.resetChromaColors();
+        }}>{i18n.m.editor.visualization.resetColors}</Button
+      >
+    </div>
+  {:else}
+    <label class="slider-row">
+      <span>{m.bgBlur}</span>
+      <input
+        type="range"
+        min="20"
+        max="300"
+        aria-label={m.bgBlur}
+        value={Math.round(style.bgBlur * 100)}
+        oninput={(e) => {
+          setStyle({ bgBlur: Number(e.currentTarget.value) / 100 });
+        }}
+      />
+      <output>{style.bgBlur.toFixed(1)}×</output>
+    </label>
 
-  <label class="slider-row">
-    <span>{m.bgVeil}</span>
-    <input
-      type="range"
-      min="0"
-      max="80"
-      aria-label={m.bgVeil}
-      value={Math.round(style.bgVeil * 100)}
-      oninput={(e) => {
-        setStyle({ bgVeil: Number(e.currentTarget.value) / 100 });
-      }}
-    />
-    <output>{Math.round(style.bgVeil * 100)}%</output>
-  </label>
+    <label class="slider-row">
+      <span>{m.bgVeil}</span>
+      <input
+        type="range"
+        min="0"
+        max="80"
+        aria-label={m.bgVeil}
+        value={Math.round(style.bgVeil * 100)}
+        oninput={(e) => {
+          setStyle({ bgVeil: Number(e.currentTarget.value) / 100 });
+        }}
+      />
+      <output>{Math.round(style.bgVeil * 100)}%</output>
+    </label>
 
-  <label class="slider-row">
-    <span>{m.bgSat}</span>
-    <input
-      type="range"
-      min="0"
-      max="200"
-      aria-label={m.bgSat}
-      value={Math.round(style.bgSat * 100)}
-      oninput={(e) => {
-        setStyle({ bgSat: Number(e.currentTarget.value) / 100 });
-      }}
-    />
-    <output>{Math.round(style.bgSat * 100)}%</output>
-  </label>
+    <label class="slider-row">
+      <span>{m.bgSat}</span>
+      <input
+        type="range"
+        min="0"
+        max="200"
+        aria-label={m.bgSat}
+        value={Math.round(style.bgSat * 100)}
+        oninput={(e) => {
+          setStyle({ bgSat: Number(e.currentTarget.value) / 100 });
+        }}
+      />
+      <output>{Math.round(style.bgSat * 100)}%</output>
+    </label>
 
-  <label class="slider-row">
-    <span>{m.bgSpeed}</span>
-    <input
-      type="range"
-      min="0"
-      max="300"
-      aria-label={m.bgSpeed}
-      value={Math.round(style.bgSpeed * 100)}
-      oninput={(e) => {
-        setStyle({ bgSpeed: Number(e.currentTarget.value) / 100 });
-      }}
-    />
-    <output>{style.bgSpeed.toFixed(1)}×</output>
-  </label>
+    <label class="slider-row">
+      <span>{m.bgSpeed}</span>
+      <input
+        type="range"
+        min="0"
+        max="300"
+        aria-label={m.bgSpeed}
+        value={Math.round(style.bgSpeed * 100)}
+        oninput={(e) => {
+          setStyle({ bgSpeed: Number(e.currentTarget.value) / 100 });
+        }}
+      />
+      <output>{style.bgSpeed.toFixed(1)}×</output>
+    </label>
 
-  <p class="caption">{m.coverHint}</p>
+    <p class="caption">{m.coverHint}</p>
+  {/if}
 </div>
 
 <style>
@@ -148,6 +163,11 @@
     justify-content: space-between;
     align-items: center;
     gap: var(--space-3);
+  }
+
+  .chroma-colors {
+    justify-content: flex-start;
+    flex-wrap: wrap;
   }
 
   .label {

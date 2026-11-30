@@ -1,7 +1,7 @@
 import { codePointLength, isAlnum, vibratoPhase } from '@/shared/pycompat';
 import { EASE, EASE_OUT, L_SCALE, SCALE, bezier, clamp01, smoothstep, type Curve } from './curves';
 import type { InterludePhase, Plan } from './interlude';
-import type { Line, Syllable } from './lyrics';
+import { wordGroups, type Line, type Syllable } from './lyrics';
 import type { CharMotion, ProfileName } from './motion';
 import { Spr, Spring } from './springs';
 import { TUNING } from './tuning';
@@ -205,16 +205,7 @@ export function buildWords(
   lineIndex: number,
   approx: boolean,
 ): Word[] {
-  const groups: Syllable[][] = [];
-  let current: Syllable[] = [];
-  for (const s of syllables) {
-    current.push(s);
-    if (s.wordEnd) {
-      groups.push(current);
-      current = [];
-    }
-  }
-  if (current.length > 0) groups.push(current);
+  const groups = wordGroups(syllables);
 
   return groups.map((group, wi) => {
     const first = group[0];

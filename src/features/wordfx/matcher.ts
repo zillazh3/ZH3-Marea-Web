@@ -1,4 +1,4 @@
-import type { Line, Lyrics, Syllable } from '@/engine/lyrics';
+import { wordGroups, type Line, type Lyrics } from '@/engine/lyrics';
 import { FX } from '@/engine/wordfx/config';
 import { guessLang, lemmaCandidates, lineLang, normalizeWord } from './lexicon';
 import type { FxLang, WordFxLibrary } from './library';
@@ -175,20 +175,6 @@ export interface WordMatch {
   readonly pair: number;
   readonly note: string;
   readonly ambiguity: number;
-}
-
-export function wordGroups(syllables: readonly Syllable[]): Syllable[][] {
-  const groups: Syllable[][] = [];
-  let cur: Syllable[] = [];
-  for (const s of syllables) {
-    cur.push(s);
-    if (s.wordEnd) {
-      groups.push(cur);
-      cur = [];
-    }
-  }
-  if (cur.length > 0) groups.push(cur);
-  return groups;
 }
 
 interface Tok {

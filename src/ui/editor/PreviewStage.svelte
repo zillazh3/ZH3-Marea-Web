@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import type { VisualizationMode } from '@/render/visualization';
+  import OptionSelect from '../components/OptionSelect.svelte';
   import Icon from '../icons/Icon.svelte';
   import { i18n } from '../i18n.svelte';
   import { formatTimecode, type EditorController } from './editorState.svelte';
@@ -11,6 +13,10 @@
   const SCRUB_MAX = 1000;
   const { editor }: Props = $props();
   const m = $derived(i18n.m.editor);
+  const modes = ['standard', 'chroma'] as const;
+  const modeOptions = $derived(modes.map((value) => ({ value, label: m.visualization[value] })));
+  const dimensions = $derived(editor.previewDimensions);
+  const aspect = $derived(dimensions.width / dimensions.height);
 
   let canvasEl: HTMLCanvasElement | undefined = $state();
   let scrubbing = $state(false);
@@ -34,8 +40,15 @@
       void editor.togglePlaying();
     };
     window.addEventListener('keydown', onKeyDown);
+    const onVisibility = () => {
+      editor.setPreviewVisible(!document.hidden);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    onVisibility();
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('visibilitychange', onVisibility);
+      editor.detachCanvas();
     };
   });
 
@@ -54,11 +67,27 @@
 </script>
 
 <div class="stage">
-  <div class="preview" aria-label={m.previewLabel}>
+  <div class="stage-controls">
+    <OptionSelect
+      label={m.visualization.mode}
+      value={editor.visualization.mode}
+      options={modeOptions}
+      onchange={(mode: VisualizationMode) => {
+        editor.setVisualization(mode);
+      }}
+    />
+  </div>
+  <div
+    class="preview"
+    class:pending={editor.previewPending}
+    style:--preview-aspect={aspect}
+    aria-label={m.previewLabel}
+    aria-busy={editor.previewPending}
+  >
     <canvas bind:this={canvasEl} width="540" height="960"></canvas>
     {#if editor.previewError}
       <div class="overlay" role="alert">{m.previewError}</div>
-    {:else if !editor.previewReady}
+    {:else if editor.previewPending}
       <div class="overlay" aria-live="polite">{m.previewLoading}</div>
     {/if}
   </div>
@@ -95,16 +124,19 @@
     gap: var(--space-3);
   }
 
+  .stage-controls {
+    width: min(100%, 12rem);
+  }
+
   .preview {
     position: relative;
-    height: min(calc(100vh - 230px), 680px);
-    min-height: 360px;
-    aspect-ratio: 9 / 16;
-    max-width: 100%;
+    width: min(100%, var(--preview-display-width, 360px));
+    aspect-ratio: var(--preview-aspect);
     border-radius: var(--r-preview);
     overflow: hidden;
     background: var(--surface);
-    border: 1px solid var(--border);
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
     box-shadow: var(--shadow-palette);
   }
 
@@ -112,6 +144,10 @@
     display: block;
     width: 100%;
     height: 100%;
+  }
+
+  .pending canvas {
+    visibility: hidden;
   }
 
   .overlay {
@@ -128,10 +164,10 @@
 
   .transport {
     display: grid;
-    grid-template-columns: 40px 1fr auto;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
     gap: var(--space-3);
     align-items: center;
-    width: min(100%, 520px);
+    width: min(100%, max(280px, var(--preview-display-width, 360px)));
   }
 
   .play {
@@ -156,6 +192,7 @@
 
   input[type='range'] {
     width: 100%;
+    min-width: 0;
     accent-color: var(--accent);
   }
 
@@ -165,13 +202,5 @@
     font-variant-numeric: tabular-nums;
     min-width: 96px;
     text-align: right;
-  }
-
-  @media (max-width: 980px) {
-    .preview {
-      height: auto;
-      min-height: 0;
-      width: min(360px, 100%);
-    }
   }
 </style>

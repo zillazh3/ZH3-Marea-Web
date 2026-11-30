@@ -17,6 +17,85 @@ interface DeterminismResults {
 }
 
 test.describe('export', () => {
+  test('renders Standard assignments and Chroma Atmosphere through the export worker', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.goto('/app/');
+    await page.addScriptTag({
+      type: 'module',
+      content: `
+        import { runExportWorker } from '/src/export/exportClient.ts';
+        import { defaultParams } from '/src/engine/params.ts';
+        import { defaultStyle } from '/src/render/style.ts';
+        import { demoLyrics } from '/src/features/lyrics/demo.ts';
+        import { buildKineticPlan } from '/src/features/wordfx/kineticPlan.ts';
+        import { DEFAULT_ATMOSPHERE } from '/src/render/chroma/atmosphere-options.ts';
+
+        const lyrics = demoLyrics();
+        const run = (visualization) => runExportWorker({
+          id: visualization.mode,
+          visualization,
+          lyrics,
+          coverBytes: null,
+          demoCoverLabel: true,
+          params: defaultParams(),
+          style: defaultStyle(),
+          startMs: 12200,
+          endMs: 12500,
+          width: 360,
+          height: 360,
+          fps: 60,
+          marker: 'none',
+          hasAudio: false,
+          audioLeft: null,
+          audioRight: null,
+          audioSampleRate: 48000,
+          opfsName: null,
+          hashFrameIndices: [0, 8, 16],
+          hashOnly: true,
+        }, () => undefined).promise;
+
+        window.__mareaKineticExports = async () => {
+          const kinetic = buildKineticPlan(lyrics, null, 'falling-apart', 'demo');
+          return [
+            await run({ mode: 'standard' }),
+            await run({ mode: 'standard', kinetic }),
+            await run({ mode: 'chroma' }),
+            await run({ mode: 'chroma', atmosphere: { ...DEFAULT_ATMOSPHERE, enabled: true, mood: 'rain', seed: 7 } }),
+            await run({ mode: 'chroma', atmosphere: { ...DEFAULT_ATMOSPHERE, vhs: true, seed: 7 } }),
+            await run({ mode: 'chroma' }),
+          ];
+        };
+      `,
+    });
+    await page.waitForFunction(() => '__mareaKineticExports' in window);
+    const [standard, oleaje, chroma, atmosphere, tape, repeated] = await page.evaluate(async () => {
+      const w = window as unknown as {
+        __mareaKineticExports: () => Promise<
+          [
+            ExportRunResult,
+            ExportRunResult,
+            ExportRunResult,
+            ExportRunResult,
+            ExportRunResult,
+            ExportRunResult,
+          ]
+        >;
+      };
+      return w.__mareaKineticExports();
+    });
+    for (const result of [standard, oleaje, chroma, atmosphere, tape, repeated]) {
+      expect(result.kind).toBe('done');
+      expect(Object.keys(result.frameHashes)).toHaveLength(3);
+    }
+    expect(oleaje.frameHashes).not.toEqual(standard.frameHashes);
+    expect(chroma.frameHashes).not.toEqual(oleaje.frameHashes);
+    expect(chroma.frameHashes).toEqual(repeated.frameHashes);
+    expect(atmosphere.frameHashes).not.toEqual(chroma.frameHashes);
+    expect(tape.frameHashes).not.toEqual(chroma.frameHashes);
+  });
+
   test('renders identical pre-encode frame hashes across two runs and flashes frame 0', async ({
     page,
   }) => {
@@ -101,7 +180,8 @@ test.describe('export', () => {
     await page.getByRole('button', { name: /Camino solo por la ciudad/ }).click();
     await expect(page.getByText(/Versos 1–1/)).toBeVisible();
 
-    await page.getByLabel('Formato').selectOption('square');
+    await page.getByRole('combobox', { name: 'Formato' }).click();
+    await page.getByRole('option', { name: 'Cuadrado 1080×1080' }).click();
     await expect(page.getByText(/1080×1080 a 60 fps/)).toBeVisible();
 
     await page.getByRole('button', { name: 'Opciones de exportación' }).click();

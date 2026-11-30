@@ -2,11 +2,14 @@ import type { CanvasKit, Image, Surface } from 'canvaskit-wasm';
 import type { Params } from '@/engine/params';
 import type { FxPlanData, Rgb } from '@/engine/wordfx/fxtypes';
 import { isCoverSizeAllowed } from '@/shared/imageSize';
+import type { ChromaRenderer } from './chroma';
+import { loadAnton } from './chromaFont';
 import { createDemoCover } from './cover';
 import { dominantColors } from './palette';
 import { Scene, type LyricsWithCredit } from './scene';
 import type { Style } from './style';
 import type { Fonts } from './text';
+import type { Visualization } from './visualization';
 
 export interface SceneSpec {
   readonly lyrics: LyricsWithCredit;
@@ -19,6 +22,7 @@ export interface SceneSpec {
   readonly clipStartMs: number | null;
   readonly fxPlan?: FxPlanData | null;
   readonly fxDebug?: boolean;
+  readonly visualization?: Visualization;
 }
 
 export interface FrameRenderer {
@@ -31,17 +35,11 @@ export interface FrameRenderer {
   dispose(): void;
 }
 
-function decodeCover(
-  ck: CanvasKit,
-  fonts: Fonts,
-  coverBytes: Uint8Array | null,
-  demoLabel: boolean,
-): Image {
+function decodeCover(ck: CanvasKit, coverBytes: Uint8Array | null): Image | null {
   if (coverBytes && coverBytes.byteLength > 0 && isCoverSizeAllowed(coverBytes)) {
-    const decoded = ck.MakeImageFromEncoded(coverBytes);
-    if (decoded) return decoded;
+    return ck.MakeImageFromEncoded(coverBytes);
   }
-  return createDemoCover(ck, fonts, 600, demoLabel);
+  return null;
 }
 
 function sameBytes(a: Uint8Array | null | undefined, b: Uint8Array | null | undefined): boolean {
@@ -73,7 +71,14 @@ export class CanvasKitRenderer implements FrameRenderer {
   private readonly ck: CanvasKit;
   private readonly fonts: Fonts;
   private scene: Scene | null = null;
+  private chroma: ChromaRenderer | null = null;
+  private chromaTimeMs = 0;
+  private chromaAssets: { create: typeof ChromaRenderer; antonData: ArrayBuffer | null } | null =
+    null;
+  private chromaLoading: Promise<void> | null = null;
   private coverImage: Image | null = null;
+  private realCover = false;
+  private palette: Rgb[] | null = null;
   private lastSpec: SceneSpec | null = null;
   private disposed = false;
 
@@ -82,15 +87,33 @@ export class CanvasKitRenderer implements FrameRenderer {
     this.fonts = fonts;
   }
 
+  get chromaReady(): boolean {
+    return this.chromaAssets !== null;
+  }
+
+  prepareChroma(): Promise<void> {
+    if (this.chromaReady) return Promise.resolve();
+    this.chromaLoading ??= Promise.all([import('./chroma'), loadAnton()])
+      .then(([{ ChromaRenderer }, antonData]) => {
+        if (!this.disposed) this.chromaAssets = { create: ChromaRenderer, antonData };
+      })
+      .finally(() => {
+        this.chromaLoading = null;
+      });
+    return this.chromaLoading;
+  }
+
   configure(spec: SceneSpec): void {
     const prev = this.lastSpec;
+    const mode = spec.visualization?.mode ?? 'standard';
+    const modeChanged = (prev?.visualization?.mode ?? 'standard') !== mode;
     const needsCover =
       !prev ||
       !sameBytes(prev.coverBytes, spec.coverBytes) ||
       prev.demoCoverLabel !== spec.demoCoverLabel;
-    const needsScene =
-      !this.scene ||
+    const needsLayout =
       !prev ||
+      modeChanged ||
       needsCover ||
       !sameLyrics(prev.lyrics, spec.lyrics) ||
       prev.width !== spec.width ||
@@ -98,14 +121,50 @@ export class CanvasKitRenderer implements FrameRenderer {
       prev.style.fontFrac !== spec.style.fontFrac ||
       prev.style.credit !== spec.style.credit;
 
-    if (needsScene) {
-      const offsetMs = this.scene ? this.scene.engine.t * 1000 : null;
+    if (needsCover || !this.coverImage) {
+      const decoded = decodeCover(this.ck, spec.coverBytes);
+      const replacement = decoded ?? createDemoCover(this.ck, this.fonts, 600, spec.demoCoverLabel);
+      this.coverImage?.delete();
+      this.coverImage = replacement;
+      this.realCover = decoded !== null;
+      this.palette = null;
+    }
+
+    if (mode === 'chroma') {
+      if (!this.chromaAssets) throw new Error('Chroma renderer is not ready.');
+      if (
+        !this.chroma ||
+        needsLayout ||
+        prev.visualization !== spec.visualization ||
+        prev.fxPlan !== spec.fxPlan ||
+        prev.params.reduce !== spec.params.reduce ||
+        prev.style !== spec.style ||
+        prev.clipStartMs !== spec.clipStartMs
+      ) {
+        const { create, antonData } = this.chromaAssets;
+        const replacement = new create(
+          this.ck,
+          this.fonts,
+          antonData,
+          spec,
+          this.realCover ? this.coverPalette(3) : [],
+        );
+        this.chromaTimeMs = this.currentTimeMs();
+        this.scene?.dispose();
+        this.scene = null;
+        this.chroma?.dispose();
+        this.chroma = replacement;
+      }
+      this.lastSpec = spec;
+      return;
+    }
+
+    if (!this.scene || needsLayout) {
+      const offsetMs = this.scene || this.chroma ? this.currentTimeMs() : null;
       this.scene?.dispose();
       this.scene = null;
-      if (needsCover || !this.coverImage) {
-        this.coverImage?.delete();
-        this.coverImage = decodeCover(this.ck, this.fonts, spec.coverBytes, spec.demoCoverLabel);
-      }
+      this.chroma?.dispose();
+      this.chroma = null;
       this.scene = new Scene(
         this.ck,
         this.fonts,
@@ -119,12 +178,14 @@ export class CanvasKitRenderer implements FrameRenderer {
         spec.fxDebug ?? false,
       );
       this.scene.clipStartMs = spec.clipStartMs;
+      this.scene.setKinetic(spec.visualization?.kinetic ?? null);
       if (offsetMs !== null) this.scene.engine.warmup(offsetMs);
-    } else if (this.scene) {
+    } else {
       this.scene.updateStyle(spec.style);
       Object.assign(this.scene.engine.params, spec.params);
       this.scene.engine.reconfigure();
       this.scene.setWordfx(spec.fxPlan ?? null, spec.fxDebug ?? false);
+      this.scene.setKinetic(spec.visualization?.kinetic ?? null);
       this.scene.clipStartMs = spec.clipStartMs;
     }
 
@@ -133,20 +194,26 @@ export class CanvasKitRenderer implements FrameRenderer {
 
   /** Extracts up to `k` dominant colors from the currently active cover image. */
   coverPalette(k = 5): Rgb[] {
-    return this.coverImage ? dominantColors(this.ck, this.coverImage, k) : [];
+    if (!this.coverImage) return [];
+    this.palette ??= dominantColors(this.ck, this.coverImage, 5);
+    return this.palette.slice(0, k);
   }
 
   seek(tMs: number): void {
-    this.scene?.engine.warmup(tMs);
+    if (this.chroma) this.chromaTimeMs = tMs;
+    else this.scene?.engine.warmup(tMs);
   }
 
   step(dt: number, running = true): void {
-    this.scene?.engine.advance(dt, running);
+    if (this.chroma) {
+      if (running) this.chromaTimeMs += dt * 1000;
+    } else this.scene?.engine.advance(dt, running);
   }
 
   drawFrame(surface: Surface): void {
-    if (!this.scene) return;
-    this.scene.render(surface.getCanvas());
+    if (this.chroma) this.chroma.render(surface.getCanvas(), this.chromaTimeMs);
+    else if (this.scene) this.scene.render(surface.getCanvas());
+    else return;
     surface.flush();
   }
 
@@ -155,7 +222,7 @@ export class CanvasKitRenderer implements FrameRenderer {
   }
 
   currentTimeMs(): number {
-    return this.scene ? this.scene.engine.t * 1000 : 0;
+    return this.chroma ? this.chromaTimeMs : this.scene ? this.scene.engine.t * 1000 : 0;
   }
 
   dispose(): void {
@@ -163,6 +230,9 @@ export class CanvasKitRenderer implements FrameRenderer {
     this.disposed = true;
     this.scene?.dispose();
     this.scene = null;
+    this.chroma?.dispose();
+    this.chroma = null;
+    this.chromaAssets = null;
     this.coverImage?.delete();
     this.coverImage = null;
   }

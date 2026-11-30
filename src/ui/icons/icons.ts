@@ -33,6 +33,14 @@ export const ICONS = {
     ),
   ],
   search: [path('m21 21-4.34-4.34'), circle(11, 11, 8)],
+  'audio-lines': [
+    path('M2 10v3'),
+    path('M6 6v11'),
+    path('M10 3v18'),
+    path('M14 8v7'),
+    path('M18 5v13'),
+    path('M22 10v3'),
+  ],
   library: [path('m16 6 4 14'), path('M12 6v14'), path('M8 8v12'), path('M4 4v16')],
   'sliders-horizontal': [
     path('M10 5H3'),

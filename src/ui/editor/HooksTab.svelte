@@ -3,6 +3,7 @@
   import { applyPreset } from '@/features/presets/schema';
   import type { ClipProject } from '@/features/projects/project';
   import Button from '../components/Button.svelte';
+  import Switch from '../components/Switch.svelte';
   import { i18n } from '../i18n.svelte';
   import { preferences } from '../state/preferences.svelte';
   import { notifications } from '../state/toasts.svelte';
@@ -244,16 +245,16 @@
       <p class="v-title">{m.variantsPrompt}</p>
       <div class="v-list">
         {#each editor.presets as entry (entry.name)}
-          <label class="v-item">
-            <input
-              type="checkbox"
+          <div class="v-item">
+            <span>{entry.name}</span>
+            <Switch
+              label={entry.name}
               checked={chosenPresets.includes(entry.name)}
               onchange={() => {
                 togglePreset(entry.name);
               }}
             />
-            <span>{entry.name}</span>
-          </label>
+          </div>
         {/each}
       </div>
       <div class="v-actions">
@@ -425,16 +426,18 @@
     flex-direction: column;
     gap: 4px;
     max-height: 120px;
+    padding: var(--space-1);
     overflow: auto;
   }
 
   .v-item {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-2);
     font-size: var(--fs-sm);
     color: var(--text);
-    cursor: pointer;
+    min-height: 28px;
   }
 
   .v-actions {
