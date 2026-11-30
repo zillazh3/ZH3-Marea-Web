@@ -1145,7 +1145,7 @@ export class ChromaRenderer {
   }
 
   private overlays(canvas: Canvas, fg: Rgb): void {
-    const { width: w, height: h, style, lyrics } = this.spec;
+    const { width: w, height: h, style } = this.spec;
     const size = h * 0.018;
     const draw = (text: string, y: number, alpha: number, right = false): void => {
       if (!text) return;
@@ -1158,19 +1158,8 @@ export class ChromaRenderer {
       canvas.drawTextBlob(run.blob, right ? -run.width : 0, 0, this.paint);
       canvas.restore();
     };
+    // Chroma stays clean on purpose: the watermark is the only overlay, no lyrics credits.
     draw(style.wmText, h * 0.94, style.wmAlpha, style.wmSide === 'right');
-    // Provider attribution belongs to every rendered clip, independent of optional credits.
-    const provider =
-      lyrics.delivery?.provider === 'spicy'
-        ? 'Lyrics powered by Spicy Lyrics'
-        : lyrics.attribution?.provider
-          ? `Lyrics: ${lyrics.attribution.provider}`
-          : '';
-    draw(provider, h * 0.975, 0.72);
-    if (style.credit) {
-      draw(lyrics.credit ?? '', h * 0.9, 0.65);
-      if (lyrics.writers?.length) draw(lyrics.writers.join(' · '), h * 0.92, 0.55);
-    }
   }
 
   private deleteLayout(card: InkCard): void {

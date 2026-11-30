@@ -236,7 +236,7 @@ it('matches real Desktop Anton card layout measurements across all aspect ratios
   }
 });
 
-it('renders repeatable seek-safe frames in all three aspect ratios and retains Spicy attribution', async () => {
+it('renders repeatable seek-safe frames in all three aspect ratios and draws no lyrics credits', async () => {
   const ck = await CanvasKitInit({ locateFile: () => wasmPath });
   const fonts = new Fonts(ck, bytes('InterTight-Bold.ttf'), bytes('InterTight-Regular.ttf'));
   try {
@@ -319,7 +319,8 @@ it('renders repeatable seek-safe frames in all three aspect ratios and retains S
         const plain = image.encodeToBytes();
         image.delete();
         without.dispose();
-        expect(snapshot(0)).not.toEqual(plain);
+        // Spicy delivery adds no attribution overlay: the frame is identical to one without it.
+        expect(snapshot(0)).toEqual(plain);
         const credited = new ChromaRenderer(
           ck,
           fonts,
@@ -334,7 +335,7 @@ it('renders repeatable seek-safe frames in all three aspect ratios and retains S
         try {
           credited.render(canvas, 0);
           expect(band(0)).toEqual(cleanTop);
-          expect(band(footerY)).not.toEqual(cleanFooter);
+          expect(band(footerY)).toEqual(cleanFooter);
         } finally {
           credited.dispose();
         }
