@@ -154,6 +154,22 @@ test.describe('dock', () => {
     await expect(links.nth(3)).toHaveAccessibleName('Editor');
   });
 
+  for (const width of [390, 360]) {
+    test(`shows every dock label complete at ${String(width)}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 740 });
+      await page.goto('/app/');
+      const nav = page.getByRole('navigation', { name: 'Principal' });
+      await expect(nav.getByRole('link')).toHaveCount(7);
+      // The Editor FAB keeps its label only for assistive tech, so it is excluded.
+      const cut = await nav
+        .locator('.nav-item:not(.featured) .label')
+        .evaluateAll((els) =>
+          els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+        );
+      expect(cut).toEqual([]);
+    });
+  }
+
   test('reaches Ajustes from the dock', async ({ page }) => {
     await page.goto('/app/');
     await page

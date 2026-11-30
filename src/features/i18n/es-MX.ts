@@ -18,6 +18,9 @@ export const esMX = {
     oleaje: 'Oleaje',
     library: 'Biblioteca',
     exports: 'Exportaciones',
+    // The phone dock has ~44px per slot, so it uses shorter words for the two longest labels.
+    libraryDock: 'Archivo',
+    exportsDock: 'Exportar',
     settings: 'Ajustes',
     label: 'Principal',
   },

@@ -13,13 +13,15 @@
     label: string;
     /** Draws the icon on the brand gradient (the Editor in the dock). */
     featured?: boolean;
+    /** Shorter label for the phone dock, where each slot is only ~44px wide. */
+    dockLabel?: string;
     /** Extra content over the icon (the export ring). */
     overlay?: Snippet;
     /** Content after the label (the export count). */
     trailing?: Snippet;
   }
 
-  const { route, icon, label, featured = false, overlay, trailing }: Props = $props();
+  const { route, icon, label, dockLabel, featured = false, overlay, trailing }: Props = $props();
 </script>
 
 <Link
@@ -34,7 +36,7 @@
     {@render overlay?.()}
     <Icon name={icon} />
   </span>
-  <span class="label">{label}</span>
+  <span class="label">{layout.isDock && dockLabel ? dockLabel : label}</span>
   {@render trailing?.()}
 </Link>
 
@@ -97,7 +99,8 @@
     grid-template-rows: 30px auto;
     justify-items: center;
     align-content: center;
-    font-size: 11px;
+    font-size: 10px;
+    letter-spacing: -0.01em;
   }
 
   :global(.nav-item.dock) .label {
