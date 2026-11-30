@@ -84,7 +84,7 @@ const STYLE_FIELDS: JsonObject = {
   font_family: '',
   wm_text: '',
   wm_side: '',
-  wm_glyph: '',
+  wm_glyph: false,
   credit: false,
   glow_gain: 0,
   bloom_gain: 0,

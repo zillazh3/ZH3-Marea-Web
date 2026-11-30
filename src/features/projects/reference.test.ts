@@ -121,4 +121,18 @@ describe('Spicy project references', () => {
     const stored = parseStoredProjectText(JSON.stringify(raw));
     expect(serializeProject(stored)).not.toContain('SECRET LYRIC');
   });
+
+  it('keeps every watermark setting through a reference round trip', () => {
+    const project = spicyProject();
+    project.editor = {
+      style: { wm_text: 'mine', wm_side: 'right', wm_glyph: true, wm_alpha: 0.7 },
+    };
+    const { project: restored } = hydrateReference(toReferenceProject(project), project.lyrics);
+    expect(restored.editor.style).toEqual({
+      wm_text: 'mine',
+      wm_side: 'right',
+      wm_glyph: true,
+      wm_alpha: 0.7,
+    });
+  });
 });
