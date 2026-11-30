@@ -113,16 +113,18 @@ export function restoreEditorState(
 
 export const LAST_LOOK_KEY = 'zh3marea.lastLook';
 
-/** Remembers the look (not the song-specific verse range, audio mode or per-verse fx overrides) for new projects. */
+/**
+ * Remembers the look for new projects: the last visualization mode, Chroma format and atmosphere
+ * included. Song-specific data stays out: verse range, audio mode, per-verse fx overrides,
+ * Oleaje assignments and Chroma colors (they come from one song's artwork).
+ */
 export function saveLastLook(storage: Pick<Storage, 'setItem'>, editor: JsonObject): void {
   const look: JsonObject = { ...editor };
   const fxLook: JsonObject = isRecord(editor.fx) ? { ...editor.fx } : {};
   delete look.first;
   delete look.last;
   delete look.audio_source;
-  delete look.lyrics_visualization;
   delete look.chroma_colors;
-  delete look.chroma_atmosphere;
   delete look.oleaje;
   delete fxLook.overrides;
   try {

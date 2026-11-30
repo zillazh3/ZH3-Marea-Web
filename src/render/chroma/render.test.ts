@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import CanvasKitInit from 'canvaskit-wasm';
 import { expect, it } from 'vitest';
 import { defaultParams } from '@/engine/params';
+import { WM_SIZE } from '../overlays';
 import { defaultStyle } from '../style';
 import { Fonts } from '../text';
 import { ChromaRenderer } from './index';
@@ -355,7 +356,7 @@ it('draws the watermark waves beside the text in Chroma on either side', async (
   const fonts = new Fonts(ck, bytes('InterTight-Bold.ttf'), bytes('InterTight-Regular.ttf'));
   const width = 360;
   const height = 640;
-  const size = height * 0.018;
+  const size = height * WM_SIZE;
   const surface = ck.MakeSurface(width, height);
   if (!surface) throw new Error('Cannot create test surface');
   const footer = (wmText: string, wmGlyph: boolean, wmSide: 'left' | 'right'): Uint8Array => {

@@ -5,6 +5,7 @@ import type { Syllable } from '@/engine/lyrics';
 import { D_MIN, POST, PROFILES, TAIL, bump } from '@/engine/motion';
 import { pyRound } from '@/shared/pycompat';
 import type { SceneSpec } from '../renderer';
+import { WM_SIZE } from '../overlays';
 import type { Rgb } from '../style';
 import { Fonts } from '../text';
 import { planRmsAt } from '@/engine/wordfx/planLookup';
@@ -1148,7 +1149,7 @@ export class ChromaRenderer {
     const { width: w, height: h, style } = this.spec;
     // Chroma stays clean on purpose: the watermark is the only overlay, no lyrics credits.
     if (!style.wmText.trim()) return;
-    const size = h * 0.018;
+    const size = h * WM_SIZE; // same size as Standard and the desktop app
     const run = this.sharedFonts.text(style.wmText, size);
     // Same layout as Standard: three waves, a half-size gap, then the text.
     const gw = style.wmGlyph ? 1.5 * size : 0;

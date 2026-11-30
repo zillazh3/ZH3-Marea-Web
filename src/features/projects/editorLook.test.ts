@@ -81,6 +81,21 @@ describe('last look memory', () => {
     expect([restored.first, restored.last]).toEqual([0, 5]);
   });
 
+  it('remembers the visualization mode and Chroma atmosphere but not song colors', () => {
+    const storage = memory();
+    saveLastLook(storage, {
+      lyrics_visualization: { mode: 'chroma', chroma_format: 'wide' },
+      chroma_atmosphere: { fx: 'rain' },
+      chroma_colors: { background: [1, 2, 3] },
+      oleaje: { lines: { '0': 'x' } },
+    });
+    const stored = loadLastLook(storage);
+    expect(stored.lyrics_visualization).toEqual({ mode: 'chroma', chroma_format: 'wide' });
+    expect(stored.chroma_atmosphere).toEqual({ fx: 'rain' });
+    expect(stored.chroma_colors).toBeUndefined();
+    expect(stored.oleaje).toBeUndefined();
+  });
+
   it('falls back to an empty look on missing or malformed storage', () => {
     expect(loadLastLook(memory())).toEqual({});
     expect(loadLastLook(memory({ [LAST_LOOK_KEY]: '{oops' }))).toEqual({});
