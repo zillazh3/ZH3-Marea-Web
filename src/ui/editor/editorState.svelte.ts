@@ -322,7 +322,11 @@ export class EditorController {
   }
 
   private usesWordfx(): boolean {
-    return preferences.value.wordfxExperimental || this.visualization.mode !== 'standard';
+    return (
+      preferences.value.wordfxExperimental ||
+      this.oleajeStore.enabled ||
+      this.visualization.mode !== 'standard'
+    );
   }
 
   private renderOptions(look: LookState): {
@@ -334,15 +338,11 @@ export class EditorController {
     const project = this.project;
     if (!project) return { visualization: { mode }, fxPlan };
     const overrides = readProjectOleaje(project.editor);
-    if (
-      mode === 'standard' &&
-      (!preferences.value.wordfxExperimental ||
-        !this.oleajeStore.enabled ||
-        this.syncQuality === 'static' ||
-        look.fx.fxIntensity <= 0)
-    ) {
+    // Standard needs only the Oleaje switch; the WordFX visuals still follow the experimental setting.
+    if (mode === 'standard' && (!this.oleajeStore.enabled || this.syncQuality === 'static')) {
       return { visualization: { mode }, fxPlan };
     }
+    // Without an active WordFX plan the semantic plan only matches word categories, at full strength like Chroma.
     const semantic =
       fxPlan ??
       this.wordfx.buildPlan({
@@ -350,7 +350,7 @@ export class EditorController {
         title: project.title,
         artist: project.artist,
         palette: this.coverPalette,
-        fx: mode === 'chroma' ? { fxIntensity: 1, adaptBg: false } : look.fx,
+        fx: { fxIntensity: 1, adaptBg: false },
         audio: this.audio,
         audioOffsetMs: project.audioOffsetMs,
       });
@@ -366,7 +366,7 @@ export class EditorController {
           );
     return mode === 'chroma'
       ? { visualization: { mode, colors: chromaColors, kinetic, atmosphere }, fxPlan: semantic }
-      : { visualization: { mode, kinetic }, fxPlan: semantic };
+      : { visualization: { mode, kinetic }, fxPlan };
   }
 
   private effectiveParams(params: Params): Params {
