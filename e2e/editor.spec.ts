@@ -135,6 +135,48 @@ test.describe('editor', () => {
     await transport.getByRole('button', { name: 'Pausar' }).click();
   });
 
+  test('joins the audio when it finishes decoding after Play was already pressed', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      let starts = 0;
+      const start = Reflect.get(AudioBufferSourceNode.prototype, 'start');
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        starts += 1;
+        start.apply(this, args);
+      };
+      Object.defineProperty(window, 'mareaAudioStarts', { get: () => starts });
+      // A slow phone decodes for a while; make that window wide enough to press Play inside it.
+      const decode = Reflect.get(BaseAudioContext.prototype, 'decodeAudioData');
+      BaseAudioContext.prototype.decodeAudioData = function (...args) {
+        return new Promise((resolve) => setTimeout(resolve, 1500)).then(() =>
+          decode.apply(this, args),
+        );
+      };
+    });
+    await openDemoInEditor(page);
+    await page.getByRole('tab', { name: 'Audio' }).click();
+    await page.getByRole('button', { name: 'Archivo de audio' }).click();
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Elegir archivo…' }).click();
+    await (
+      await chooser
+    ).setFiles({ name: 'test.wav', mimeType: 'audio/wav', buffer: makeWavBuffer(24) });
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'Reproducir' }).click();
+    const scrub = page.getByRole('slider', { name: 'Posición del clip' });
+    const audioStarts = () =>
+      page.evaluate(() => (window as Window & { mareaAudioStarts?: number }).mareaAudioStarts);
+
+    await expect.poll(audioStarts, { timeout: 10_000 }).toBeGreaterThan(0);
+    // The bar keeps moving after the audio joined (it froze for good before the fix).
+    const joined = Number(await scrub.inputValue());
+    await expect.poll(async () => Number(await scrub.inputValue())).not.toBe(joined);
+    const moved = Number(await scrub.inputValue());
+    await expect.poll(async () => Number(await scrub.inputValue())).not.toBe(moved);
+    await main.getByRole('button', { name: 'Pausar' }).click();
+  });
+
   test('keeps kinetic previews and controls inside narrow and wide editor layouts', async ({
     page,
   }, testInfo) => {

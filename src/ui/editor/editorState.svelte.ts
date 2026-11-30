@@ -252,6 +252,7 @@ export class EditorController {
       this.audioMissing = false;
       this.audioClock.setAudio(decoded);
       if (this.usesWordfx()) this.configureWorker();
+      void this.joinAudioIfPlaying();
     } catch {
       if (token === this.loadToken) this.audioMissing = true;
     } finally {
@@ -451,11 +452,37 @@ export class EditorController {
         this.offsetMs,
         this.project.audioOffsetMs,
       );
+      if (!this.stillPlaying()) return;
       this.client?.setPlaying(true, 'audio', this.offsetMs);
       this.startAudioLoop();
     } else {
       this.client?.setPlaying(true, 'solo', this.offsetMs);
     }
+  }
+
+  /**
+   * Play can start in solo mode while the audio is still decoding. When the audio becomes available
+   * mid-playback, `isAudioMaster()` flips without anyone starting the clock or the loop: the bar
+   * freezes (worker positions are ignored from then on) and the sound never starts. Join it here.
+   */
+  private async joinAudioIfPlaying(): Promise<void> {
+    if (!this.playing || !this.isAudioMaster() || !this.project || !this.audio) return;
+    const [rangeStartMs, rangeEndMs] = clipRangeMs(this.project, this.first, this.last);
+    await this.audioClock.play(
+      this.audio,
+      rangeStartMs,
+      rangeEndMs,
+      this.offsetMs,
+      this.project.audioOffsetMs,
+    );
+    if (!this.stillPlaying()) return;
+    this.client?.setPlaying(true, 'audio', this.offsetMs);
+    this.startAudioLoop();
+  }
+
+  /** `playing` can change across an await (a pause), which control-flow narrowing cannot see. */
+  private stillPlaying(): boolean {
+    return this.playing;
   }
 
   pausePlayback(): void {
@@ -851,6 +878,7 @@ export class EditorController {
       this.audioSource = 'local';
       this.audioClock.setAudio(decoded);
       if (this.usesWordfx()) this.configureWorker();
+      void this.joinAudioIfPlaying();
       this.markDirty();
     } catch (error) {
       notifications.show(describeError(i18n.m, error), 'error');

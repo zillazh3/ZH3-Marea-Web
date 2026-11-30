@@ -10,6 +10,8 @@ export class AudioMasterClock {
   private source: AudioBufferSourceNode | null = null;
 
   private playing = false;
+  /** Bumped by every stop so a `play()` still awaiting `ctx.resume()` cannot start a stale source. */
+  private generation = 0;
   private startCtxTimeS = 0;
   private startClipOffsetMs = 0;
   private rangeStartMs = 0;
@@ -46,8 +48,11 @@ export class AudioMasterClock {
     audioOffsetMs: number,
   ): Promise<void> {
     this.stopSource();
+    const generation = this.generation;
     const ctx = this.ensureContext();
     if (ctx.state === 'suspended') await ctx.resume();
+    // A newer play() or a pause arrived while resuming: starting now would orphan a source.
+    if (generation !== this.generation) return;
 
     const buffer = this.ensureBuffer(audio);
     this.rangeStartMs = rangeStartMs;
@@ -93,6 +98,7 @@ export class AudioMasterClock {
   }
 
   private stopSource(): void {
+    this.generation += 1;
     this.playing = false;
     if (this.source) {
       try {
