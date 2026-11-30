@@ -14,10 +14,10 @@ export const LIFT_CAP = 0.09;
 const SCALE_CAP = 0.08;
 /** Share of the wave window before / after the crest. */
 const PRE = 0.35;
-const POST = 0.65;
+export const POST = 0.65;
 /** Window = SPREAD x time per character, clamped to [D_MIN, D_MAX] seconds. */
 const SPREAD = 4;
-const D_MIN = 0.16;
+export const D_MIN = 0.16;
 const D_MAX = 0.6;
 /** Crests closer than 25 ms are indistinguishable at 60 fps: they open up to 2x around the centre. */
 const STEP_MIN = 0.025;
@@ -27,7 +27,7 @@ const SLOW_S = 0.025;
 const FAST_S = 0.09;
 const A_FLOOR = 0.4;
 /** Bounce: elastic tail, its damping and period, and the quick fall before it (seconds). */
-const TAIL = 0.35;
+export const TAIL = 0.35;
 const TAIL_DECAY = 0.12;
 const TAIL_PERIOD = 0.22;
 const FALL_SETTLE = 0.14;

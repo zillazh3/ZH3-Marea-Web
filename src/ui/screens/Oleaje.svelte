@@ -30,6 +30,7 @@
   import Switch from '../components/Switch.svelte';
   import StudioPreview from '../oleaje/StudioPreview.svelte';
   import { i18n } from '../i18n.svelte';
+  import { preferences } from '../state/preferences.svelte';
   import { session } from '../state/session.svelte';
   import { downloadText } from '../files';
 
@@ -335,6 +336,13 @@
 </div>
 {#if error}<p role="alert" class="error">{error}</p>{/if}
 <p class="status" role="status">{status}</p>
+{#if store.enabled && !preferences.value.wordfxExperimental}
+  <p class="hint">
+    {es
+      ? 'En el modo estándar, Oleaje no se aplica al editor ni al export hasta que actives WordFX experimental en Ajustes.'
+      : 'In standard mode, Oleaje is not applied in the editor or exports until you turn on experimental WordFX in Settings.'}
+  </p>
+{/if}
 
 {#snippet options(value: string, change: (value: string) => void, label: string)}
   <OptionSelect
@@ -643,6 +651,11 @@
     flex-wrap: nowrap;
     font-size: var(--fs-sm);
     color: var(--muted);
+  }
+  .hint {
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 13px;
   }
   .status {
     min-height: 18px;

@@ -1,6 +1,9 @@
 import { required } from './model';
 import type { Canvas, CanvasKit, Paint, TextBlob } from 'canvaskit-wasm';
-import { LineSim, type Glyph, type WordSpan } from '@/engine/kinetic';
+import { LineSim, type Glyph, type KineticParams, type WordSpan } from '@/engine/kinetic';
+import type { Syllable } from '@/engine/lyrics';
+import { D_MIN, POST, PROFILES, TAIL, bump } from '@/engine/motion';
+import { pyRound } from '@/shared/pycompat';
 import type { SceneSpec } from '../renderer';
 import type { Rgb } from '../style';
 import { Fonts } from '../text';
@@ -19,6 +22,7 @@ import {
   hash,
   mix,
   readable,
+  SEMANTIC,
   smooth,
   type ChromaCard,
   type ChromaWord,
@@ -41,6 +45,14 @@ interface InkWord extends ChromaWord {
   width: number;
   letters: Letter[];
   sim: LineSim | null;
+  /** 1 for a word sung in 0.9 s or more, down to 0.3: scales how much it moves. */
+  pace: number;
+  /** Sung onsets of the word, in seconds. */
+  beats: number[];
+  /** Seconds at which every syllable is fully inked. */
+  fullInkAt: number;
+  /** An Oleaje assignment plays as authored, without the Chroma rebound. */
+  assigned: boolean;
 }
 interface TimedCard extends ChromaCard {
   outStart: number;
@@ -54,6 +66,32 @@ interface InkCard extends Omit<TimedCard, 'words'> {
   height: number;
 }
 const CARD_CACHE_SIZE = 32;
+/** em above the baseline that letters rotate and scale around (desktop CENTER_Y). */
+const CENTER_Y = 0.35;
+/** No letter travels farther than this from its anchor. */
+const REACH_EM = 0.3;
+/** Desktop default animation slider; the web has no control for it yet. */
+const ANIMATION = 0.65;
+const DEFAULT_ANIMATION = 0.65;
+/** A finished word keeps its exit ripple this long, then settles. */
+const EXIT_RIPPLE_S = 0.45;
+const EXIT_SETTLE_S = 0.35;
+const REBOUND = PROFILES.rebote;
+const REBOUND_ATTACK_S = 0.03;
+const REBOUND_STAGGER_S = 0.045;
+const REBOUND_RATE = 2;
+const REBOUND_WINDOW_S =
+  REBOUND_ATTACK_S + REBOUND_STAGGER_S + (POST * D_MIN + TAIL) / REBOUND_RATE;
+
+/** Press and rebound of a word impact: the first onset, or a quieter one per later onset. */
+function impulse(elapsed: number, duration: number): { press: number; rebound: number } {
+  if (!(elapsed >= 0 && elapsed < duration)) return { press: 0, rebound: 0 };
+  const phase = elapsed / duration;
+  return {
+    press: 1 - smooth(phase / 0.34),
+    rebound: smooth(phase / 0.28) * (1 - smooth((phase - 0.28) / 0.72)),
+  };
+}
 
 function upperBound(times: readonly number[], time: number): number {
   let left = 0;
@@ -280,41 +318,33 @@ export class ChromaRenderer {
             px += width;
           });
         });
+        const hero = card.words[card.hero] === word;
+        const pace = Math.max(0.3, Math.min(1, (word.end - word.begin) / 0.9));
+        const assignment =
+          this.spec.visualization?.mode === 'chroma'
+            ? this.spec.visualization.kinetic?.[`${String(card.line)}:${String(word.index)}`]
+            : undefined;
         let sim: LineSim | null = null;
         if (!this.spec.params.reduce && !card.approx && letters.length) {
+          // Desktop ids a simulated word as index * 64 + syllable, so per-glyph random draws match.
+          const wordId = (syllable: number): number => word.index * 64 + Math.min(syllable, 63);
           const glyphs: Glyph[] = letters.map((l) => ({
             ch: l.ch,
             x: (l.x + l.width / 2) / size,
-            y: -0.36,
+            y: -CENTER_Y,
             w: l.width / size,
-            word: l.syllable,
+            word: wordId(l.syllable),
             i: l.ordinal,
           }));
           const spans: WordSpan[] = word.parts.map((p, i) => [
-            i,
+            wordId(i),
             p.begin / 1000,
             Math.max(p.begin, p.end) / 1000,
           ]);
-          const pace = Math.max(0.3, Math.min(1, (word.end - word.begin) / 0.9));
-          const assignment =
-            this.spec.visualization?.mode === 'chroma'
-              ? this.spec.visualization.kinetic?.[`${String(card.line)}:${String(word.index)}`]
-              : undefined;
           sim = new LineSim(
             glyphs,
             spans,
-            {
-              behavior: word.category
-                ? BEHAVIORS[word.category as keyof typeof BEHAVIORS]
-                : 'elastic',
-              intensity: word.category ? 1 : 0.9,
-              response: 1,
-              settleS: Math.max(0.08, Math.round((0.42 * pace) / 0.02) * 0.02),
-              releaseS: Math.max(0.1, Math.round((0.35 * pace) / 0.02) * 0.02),
-              trails: card.words[card.hero] === word,
-              activeGain: card.words[card.hero] === word ? 0.12 : 0,
-              ...assignment?.params,
-            },
+            this.kineticParams(word, hero, pace, assignment?.params),
             card.seed,
             [-3, -3, width / size + 3, 3],
             {
@@ -326,10 +356,110 @@ export class ChromaRenderer {
             },
           );
         }
-        words.push({ ...word, x: x0 + x * sx, y, size, width, letters, sim });
+        const beats = [
+          ...new Set(word.parts.filter((p) => p.text.trim()).map((p) => p.begin / 1000)),
+        ].sort((m, n) => m - n);
+        const fullInkAt = Math.max(
+          word.begin,
+          ...word.parts
+            .filter((p) => p.text.trim())
+            .map((p) => {
+              const begin = p.begin / 1000,
+                next = beats.find((b) => b > begin);
+              return (
+                begin +
+                Math.min(
+                  0.1,
+                  Math.max(0, p.end - p.begin) * 0.0004,
+                  ((next ?? begin + 0.2) - begin) * 0.5,
+                )
+              );
+            }),
+        );
+        words.push({
+          ...word,
+          x: x0 + x * sx,
+          y,
+          size,
+          width,
+          letters,
+          sim,
+          pace,
+          beats,
+          fullInkAt,
+          assigned: assignment !== undefined,
+        });
       });
     });
     return { ...card, words, sx, sy, top, height };
+  }
+
+  private impact(word: InkWord, t: number): { press: number; rebound: number } {
+    const first = word.beats[0] ?? word.begin,
+      k = ANIMATION * word.pace;
+    let { press, rebound } = impulse(t - first, Math.min(0.2, (word.end - first) * 0.5));
+    const index = upperBound(word.beats, t) - 1;
+    if (index > 0) {
+      const onset = required(word.beats[index]),
+        next = word.beats[index + 1] ?? word.end,
+        short = impulse(t - onset, Math.min(0.115, next - onset));
+      press = Math.max(press, short.press * 0.42);
+      rebound = Math.max(rebound, short.rebound * 0.42);
+    }
+    return { press: press * k, rebound: rebound * k };
+  }
+
+  /** How far a letter is into its syllable's elastic rebound (desktop `_rebound`). */
+  private rebound(
+    card: InkCard,
+    word: InkWord,
+    part: Syllable,
+    letter: Letter,
+    reveal: number,
+    t: number,
+  ): number {
+    if (card.background || card.approx || word.assigned || reveal <= 0) return 0;
+    const elapsed = t - part.begin / 1000;
+    if (!(elapsed > 0 && elapsed < REBOUND_WINDOW_S)) return 0;
+    const stagger = Math.min(REBOUND_STAGGER_S, reveal / 2) / Math.max(1, letter.count - 1),
+      peak = REBOUND_ATTACK_S + letter.ordinal * stagger;
+    return (
+      bump((elapsed - peak) * REBOUND_RATE, D_MIN, REBOUND.settle) *
+      smooth(elapsed / REBOUND_ATTACK_S) *
+      (0.35 + (0.65 * reveal) / 0.1)
+    );
+  }
+
+  /** Desktop `_kin_params`: an Oleaje assignment plays as authored, only readability is protected. */
+  private kineticParams(
+    word: ChromaWord,
+    hero: boolean,
+    pace: number,
+    assigned: KineticParams | undefined,
+  ): Partial<KineticParams> {
+    // A fast word settles sooner (rounded so words of similar pace share one rhythm).
+    const settle = Math.max(0.08, pyRound((0.42 * pace) / 0.02) * 0.02),
+      release = Math.max(0.1, pyRound((0.35 * pace) / 0.02) * 0.02);
+    if (assigned)
+      return {
+        ...assigned,
+        intensity: Math.min(1.2, assigned.intensity),
+        settleS: Math.max(assigned.settleS, pyRound((0.7 * settle) / 0.02) * 0.02),
+        releaseS: Math.max(assigned.releaseS, pyRound((0.7 * release) / 0.02) * 0.02),
+        activeGain: Math.max(assigned.activeGain, hero ? 0.08 : 0.04),
+        trails: assigned.trails || hero,
+        blur: assigned.blur || hero,
+      };
+    return {
+      behavior: word.category ? BEHAVIORS[word.category as keyof typeof BEHAVIORS] : 'elastic',
+      intensity: word.category ? (hero ? 1 : 0.7) : 0.9,
+      response: 1,
+      settleS: settle,
+      releaseS: release,
+      activeGain: word.category && hero ? 0.12 : 0,
+      trails: hero,
+      blur: hero,
+    };
   }
 
   private color(rgb: Rgb, alpha = 1, paint = this.paint): void {
@@ -349,10 +479,14 @@ export class ChromaRenderer {
       if (this.atmosphere.options.echo && card.background && card.begin <= t && t < card.end + 0.5)
         this.echo(canvas, card, t, fg, bg);
     }
-    this.atmosphere.vhs(canvas, t, fg);
-    const active = visible.filter(
-      (c) => (!c.background || !this.atmosphere.options.echo) && t < Math.max(c.end, c.outEnd),
-    );
+    this.atmosphere.vhs(canvas, t);
+    // Backing vocals are drawn only by the echo layer; with echo off they are not drawn at all.
+    const active = visible.filter((c) => !c.background && t < Math.max(c.end, c.outEnd));
+    // The focused word is the hero of the latest lead card whose hero is being sung.
+    const focusCard = [...active].reverse().find((c) => {
+      const hero = c.words[c.hero];
+      return hero !== undefined && hero.begin <= t && t < hero.end;
+    });
     const destination = canvas;
     const recorder =
       this.atmosphere.options.glitch !== 'off' && !this.spec.params.reduce
@@ -401,6 +535,7 @@ export class ChromaRenderer {
           card.words[card.hero] === word ? accent : fg,
           accent,
           1 - out,
+          source === focusCard && card.words[card.hero] === word,
         );
       }
       canvas.restore();
@@ -509,7 +644,7 @@ export class ChromaRenderer {
       if (age < 0) continue;
       const fin = this.spec.params.reduce ? 1 : smooth(age / 0.35);
       const ph = hash(card.seed, 2, slot.word.index) * Math.PI * 2,
-        a = fade * fin * 0.176 * (this.atmosphere.options.echo_amount / 0.6);
+        a = fade * fin * (0.08 + 0.16 * this.atmosphere.options.echo_amount);
       const blit = (alpha: number, sx = 1, sy = 1, dx = 0, dy = 0): void => {
         const width = this.width(slot.word.text, size),
           cx = slot.x + width / 2 + dx,
@@ -585,25 +720,34 @@ export class ChromaRenderer {
     ink: Rgb,
     accent: Rgb,
     alpha: number,
+    focused: boolean,
   ): void {
     const size = word.size,
-      age = t - word.begin,
-      duration = Math.max(0.05, word.end - word.begin),
+      reduce = this.spec.params.reduce,
       current = t < word.end,
-      amp = this.spec.params.reduce ? 0 : 1 - smooth((t - word.end - 0.45) / 0.35);
+      // Letter amplitude: slower words move less, and a finished word's ripple settles back to rest.
+      amp = reduce
+        ? 0
+        : (ANIMATION / DEFAULT_ANIMATION) *
+          (0.5 + 0.5 * word.pace) *
+          (1 - smooth((t - word.end - EXIT_RIPPLE_S) / EXIT_SETTLE_S));
     let sx = 1,
       sy = 1,
-      dy = 0;
-    if (amp && current) {
-      const phase = age / Math.min(0.2, duration * 0.5),
-        press = 1 - smooth(phase / 0.34),
-        bounce = smooth(phase / 0.28) * (1 - smooth((phase - 0.28) / 0.72));
-      const pace = Math.max(0.3, Math.min(1, duration / 0.9));
-      sx += 0.65 * pace * (0.14 * bounce - 0.21 * press);
-      sy += 0.65 * pace * (0.24 * bounce - 0.3 * press);
-      dy += size * 0.65 * (0.22 * press - 0.08 * bounce);
-      const u = clamp(age / duration),
-        amount = Math.sin(Math.PI * u) * 0.65 * 0.55;
+      dx = 0,
+      dy = 0,
+      echo = 0;
+    if (!reduce && current) {
+      const { press, rebound } = this.impact(word, t);
+      sx += 0.14 * rebound - 0.21 * press;
+      sy += 0.24 * rebound - 0.3 * press;
+      if (this.landscape) dx -= size * (0.19 * press - 0.06 * rebound);
+      else dy += size * (0.22 * press - 0.08 * rebound);
+    }
+    // Semantic poses belong to the word being sung in focus, never to the others on screen.
+    const motion = focused && !reduce && current ? ANIMATION * SEMANTIC : 0;
+    if (motion > 0) {
+      const u = clamp((t - word.begin) / Math.max(0.05, word.end - word.begin)),
+        amount = Math.sin(Math.PI * u) * motion;
       switch (word.category) {
         case 'love':
           sx += 0.19 * amount;
@@ -616,6 +760,7 @@ export class ChromaRenderer {
         case 'sadness':
           dy += size * 0.27 * amount;
           sy -= 0.26 * amount;
+          alpha *= 1 - 0.12 * amount;
           break;
         case 'celestial':
           dy -= size * 0.3 * amount;
@@ -624,6 +769,15 @@ export class ChromaRenderer {
           sx -= 0.3 * amount;
           sy -= 0.23 * amount;
           break;
+        case 'time':
+          echo = 0.48 * amount;
+          break;
+        case 'anger': {
+          const impulse = Math.sin(Math.PI * Math.min(u * 4, 1)) * motion;
+          sx += 0.26 * impulse;
+          sy -= 0.24 * impulse;
+          break;
+        }
         case 'freedom':
           sx += 0.32 * amount;
           dy -= size * 0.22 * amount;
@@ -636,9 +790,14 @@ export class ChromaRenderer {
     const cx = word.x + (word.width * card.sx) / 2,
       cy = word.y - size * card.sy * 0.36;
     canvas.save();
-    canvas.translate(cx, cy + dy);
+    canvas.translate(cx + dx, cy + dy);
     canvas.scale(card.sx * sx, card.sy * sy);
     canvas.translate(-word.width / 2, size * 0.36);
+    if (echo > 0 && t >= word.fullInkAt) {
+      this.color(accent, alpha * echo);
+      for (const letter of word.letters)
+        canvas.drawTextBlob(letter.blob, letter.x - size * 0.14, 0, this.paint);
+    }
     const poses = amp ? word.sim?.sample(t) : undefined;
     const extras = amp ? word.sim?.stateAt(t, true) : undefined;
     if (extras) {
@@ -659,15 +818,15 @@ export class ChromaRenderer {
         if (t < part.begin / 1000 + reveal || level < 0.01) return;
         const anchor = (letter.x + letter.width / 2) / size;
         const dx = Math.max(-0.3, Math.min(0.3, x - anchor)) * amp,
-          dy = Math.max(-0.3, Math.min(0.3, y + 0.36)) * amp;
+          dy = Math.max(-0.3, Math.min(0.3, y + CENTER_Y)) * amp;
         canvas.save();
-        canvas.translate(letter.x + letter.width / 2 + dx * size, (-0.36 + dy) * size);
+        canvas.translate(letter.x + letter.width / 2 + dx * size, (-CENTER_Y + dy) * size);
         canvas.rotate((rotation * 180) / Math.PI, 0, 0);
         canvas.scale(1 + (sx - 1) * amp, 1 + (sy - 1) * amp);
         const paint = outline ? this.stroke : this.paint;
         this.color(ink, alpha * level, paint);
         if (outline) this.stroke.setStrokeWidth((1.4 * size) / 120 / Math.max(0.2, sx));
-        canvas.drawTextBlob(letter.blob, -letter.width / 2, size * 0.36, paint);
+        canvas.drawTextBlob(letter.blob, -letter.width / 2, size * CENTER_Y, paint);
         canvas.restore();
       };
       extras.trails.forEach((trail, k) => {
@@ -725,17 +884,12 @@ export class ChromaRenderer {
         : Math.min(0.1, Math.max(0, part.end - part.begin) * 0.0004, (next - part.begin) / 2000);
       const pose = poses?.[i],
         anchor = (letter.x + letter.width / 2) / size;
-      let dx = Math.max(-0.3, Math.min(0.3, (pose?.x ?? anchor) - anchor)) * amp;
-      let dy = Math.max(-0.3, Math.min(0.3, (pose?.y ?? -0.36) + 0.36)) * amp;
-      const peak =
-          0.03 + (letter.ordinal * Math.min(0.045, reveal / 2)) / Math.max(1, letter.count - 1),
-        bounce =
-          elapsed > 0
-            ? Math.sin(Math.max(0, elapsed - peak) * 25) *
-              Math.exp(-Math.max(0, elapsed - peak) * 12) *
-              smooth(elapsed / 0.03)
-            : 0;
-      dy -= 0.1 * bounce * amp;
+      let dx = Math.max(-REACH_EM, Math.min(REACH_EM, ((pose?.x ?? anchor) - anchor) * amp));
+      const bounce = this.rebound(card, word, part, letter, reveal, t);
+      let dy = Math.max(
+        -REACH_EM,
+        Math.min(REACH_EM, ((pose?.y ?? -CENTER_Y) + CENTER_Y - REBOUND.lift * bounce) * amp),
+      );
       const held = (part.end - part.begin) / 1000 >= 0.8;
       const front = ((elapsed / 1.2) % 1) * (letter.count + 1.5) - 0.75;
       const wave = held
@@ -745,24 +899,25 @@ export class ChromaRenderer {
           amp
         : 0;
       dy -= 0.1 * wave;
+      const swell = REBOUND.swell * bounce;
       const scaleX =
-        1 + Math.max(-0.4, Math.min(0.5, ((pose?.scaleX ?? 1) - 1) * amp)) + 0.08 * wave;
+        1 + Math.max(-0.4, Math.min(0.5, ((pose?.scaleX ?? 1) - 1 + swell) * amp)) + 0.08 * wave;
       const scaleY =
-        1 + Math.max(-0.4, Math.min(0.5, ((pose?.scaleY ?? 1) - 1) * amp)) + 0.08 * wave;
+        1 + Math.max(-0.4, Math.min(0.5, ((pose?.scaleY ?? 1) - 1 + swell) * amp)) + 0.08 * wave;
       const marginX = Math.max(
         0,
         (this.right - this.left - word.width * card.sx) / 2 / (size * card.sx),
       );
       dx = Math.max(-marginX, Math.min(marginX, dx));
       canvas.save();
-      canvas.translate(letter.x + letter.width / 2 + dx * size, -size * 0.36 + dy * size);
+      canvas.translate(letter.x + letter.width / 2 + dx * size, -size * CENTER_Y + dy * size);
       canvas.rotate(
         ((Math.max(-0.45, Math.min(0.45, pose?.rotation ?? 0)) * 180) / Math.PI) * amp,
         0,
         0,
       );
       canvas.scale(scaleX, scaleY);
-      canvas.translate(-letter.width / 2, size * 0.36);
+      canvas.translate(-letter.width / 2, size * CENTER_Y);
       if (!card.approx && elapsed < reveal) {
         const open = 0.42 + 0.58 * (1 - (1 - clamp(elapsed / reveal)) ** 3);
         canvas.clipRect(
@@ -878,7 +1033,7 @@ export class ChromaRenderer {
     pieces?: readonly (readonly [number, number, number])[],
   ): void {
     const cx = letter.width / 2,
-      cy = -0.36 * size,
+      cy = -CENTER_Y * size,
       r = 1.4 * size;
     [1, -1].forEach((side, i) => {
       canvas.save();
@@ -920,7 +1075,7 @@ export class ChromaRenderer {
       canvas.save();
       canvas.translate(
         letter.x + Math.max(-0.3, Math.min(0.3, (pose?.x ?? anchor) - anchor)) * size,
-        Math.max(-0.3, Math.min(0.3, (pose?.y ?? -0.36) + 0.36)) * size,
+        Math.max(-0.3, Math.min(0.3, (pose?.y ?? -CENTER_Y) + CENTER_Y)) * size,
       );
       const pieces = [1, -1].map((side, j): readonly [number, number, number] => {
         const speed = hash(card.seed, word.index, i, 62 + j);
@@ -983,6 +1138,8 @@ export class ChromaRenderer {
       },
       t,
       tint,
+      // Desktop: min(1, semantic * 1.5) * min(1, animation / default animation).
+      Math.min(1, SEMANTIC * 1.5) * Math.min(1, ANIMATION / DEFAULT_ANIMATION),
     );
     canvas.restore();
   }

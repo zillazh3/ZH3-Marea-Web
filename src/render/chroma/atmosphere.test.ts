@@ -181,7 +181,7 @@ it('renders every recipe and glitch deterministically after seeking, and freezes
     );
     const tapeFrame = (time: number | null) => {
       observedCanvas.clear(ck.Color(22, 72, 216));
-      if (time !== null) tape.vhs(observedCanvas, time, [255, 255, 255]);
+      if (time !== null) tape.vhs(observedCanvas, time);
       surface.flush();
       const image = surface.makeImageSnapshot();
       const bytes = image.encodeToBytes();
@@ -216,7 +216,7 @@ it('renders every recipe and glitch deterministically after seeking, and freezes
       c.clear(ck.Color(22, 72, 216));
       renderer.draw(c, t, [22, 72, 216], [255, 255, 255]);
       renderer.glitch(c, picture, t);
-      renderer.vhs(c, t, [255, 255, 255]);
+      renderer.vhs(c, t);
       surface.flush();
       const image = surface.makeImageSnapshot(),
         bytes = image.encodeToBytes();

@@ -88,6 +88,8 @@ export const BLOOD = new Set([
   'wounds',
   'bleeds',
 ]);
+/** Desktop default of the semantic slider; the web has no control for it yet. */
+export const SEMANTIC = 0.55;
 export interface ChromaWord {
   text: string;
   parts: readonly Syllable[];
@@ -143,7 +145,7 @@ export function buildCards(spec: SceneSpec): ChromaCard[] {
                 end - begin >= 0.5 && planStrainAt(spec.fxPlan, (begin + end) / 2) >= 0.75
                   ? 0.6
                   : 0,
-              );
+              ) * Math.min(1, SEMANTIC * 1.6);
         const assignment =
           spec.visualization?.mode === 'chroma'
             ? spec.visualization.kinetic?.[`${String(line)}:${String(i + offset)}`]
@@ -181,12 +183,18 @@ export function buildCards(spec: SceneSpec): ChromaCard[] {
     for (const words of batches) {
       const begin = approx ? start / 1000 : Math.max(start / 1000, required(words[0]).begin);
       let hero = -1;
+      // Highest (score, duration, length); a full tie goes to the later word.
+      const rank = (w: ChromaWord): number[] => [
+        w.fx?.match.score ?? 0,
+        w.end - w.begin,
+        w.text.length,
+      ];
       words.forEach((w, i) => {
-        if (
-          w.category &&
-          (hero < 0 || (w.fx?.match.score ?? 0) >= (required(words[hero]).fx?.match.score ?? 0))
-        )
-          hero = i;
+        if (!w.category) return;
+        const mine = rank(w),
+          best = hero < 0 ? null : rank(required(words[hero]));
+        const lead = best?.findIndex((v, k) => v !== mine[k]) ?? -1;
+        if (!best || lead < 0 || required(mine[lead]) > required(best[lead])) hero = i;
       });
       cards.push({
         words,

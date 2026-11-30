@@ -1,5 +1,4 @@
 import type { Canvas, CanvasKit, Image, Paint } from 'canvaskit-wasm';
-import type { Rgb } from '../style';
 import { clamp, hash } from './model';
 
 /** Cached alpha textures keep the VHS overlay to a few blits per frame. */
@@ -80,10 +79,11 @@ export class Vhs {
     );
   }
 
-  draw(c: Canvas, t: number, ink: Rgb): void {
+  /** Desktop overlays are white premultiplied alpha, whatever the lyric ink is. */
+  draw(c: Canvas, t: number): void {
     const { width: w, height: h } = this;
     const shift = this.reduced ? 0 : (t * 18) % this.period;
-    this.paint.setColor(this.ck.Color(...ink));
+    this.paint.setColor(this.ck.Color(255, 255, 255));
     this.blit(c, this.lines, 0, shift - 2 * this.period, w, this.lines.height());
     if (this.noise && this.tracking) {
       const frame = Math.floor(t * 12);
@@ -102,7 +102,7 @@ export class Vhs {
         this.paint.setColor(this.ck.Color(shade, shade, shade, alpha));
         c.drawRect(this.ck.XYWHRect(x, y, length, Math.max(1, h * 0.0025)), this.paint);
       }
-      this.paint.setColor(this.ck.Color(...ink));
+      this.paint.setColor(this.ck.Color(255, 255, 255));
     }
     this.blit(c, this.vignette, 0, 0, w, h, true);
   }

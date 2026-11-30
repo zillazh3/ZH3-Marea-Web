@@ -3,7 +3,7 @@ import { lineText } from '@/engine/lyrics';
 import { sha1Uint64 } from '@/shared/sha1';
 import type { SceneSpec } from '../renderer';
 import type { Rgb } from '../style';
-import { type AtmosphereOptions, type GlitchSpan } from './atmosphere-options';
+import { FX_IDS, type AtmosphereOptions, type GlitchSpan } from './atmosphere-options';
 import { autoGlitchSpans, buildIntensity, intensityAt } from './intensity';
 import { clamp, contrast, hash, mix, smooth } from './model';
 import { MOOD_RECIPES, MOOD_TINTS, type Mood } from './mood';
@@ -31,6 +31,11 @@ const MOTION: Record<Mood, readonly [number, number]> = {
 };
 const TAU = Math.PI * 2;
 const mod = (x: number, n = 1): number => ((x % n) + n) % n;
+/** Frame area with the short side at 1080 px, so the half-size preview and the export draw the same sky. */
+function skyArea(width: number, height: number): number {
+  const short = Math.min(width, height) || 1;
+  return ((width * 1080) / short) * ((height * 1080) / short);
+}
 export function glitchBurst(
   seed: bigint,
   t: number,
@@ -106,7 +111,7 @@ export class Atmosphere {
       Math.floor(
         (36 + 90 * options.density) *
           STAR_FACTORS[mood] *
-          Math.min(1.6, Math.max(0.5, (spec.width * spec.height) / (1080 * 1350))),
+          Math.min(1.6, Math.max(0.5, skyArea(spec.width, spec.height) / (1080 * 1350))),
       ),
     );
     const { width: w, height: h } = spec,
@@ -304,7 +309,9 @@ export class Atmosphere {
     if (!o.fx_color && contrast(fx, bg) < 2) fx = mix(fx, fg, 0.6);
     if (contrast(fx, bg) < 1.5) fx = fg;
     const amp = 0.625 + 0.375 * o.intensity;
-    for (const name of o.fx ?? MOOD_RECIPES[this.mood]) {
+    // Desktop draws the chosen effects in catalog order, whatever order they were picked in.
+    const chosen = o.fx ?? MOOD_RECIPES[this.mood];
+    for (const name of FX_IDS.filter((id) => chosen.includes(id))) {
       const count = {
         sparkles: 14,
         shooting: 3,
@@ -693,8 +700,8 @@ export class Atmosphere {
     if (dim < 1) c.restore();
     this.paint.setAlphaf(1);
   }
-  vhs(c: Canvas, t: number, ink: Rgb): void {
-    this.tape?.draw(c, t, ink);
+  vhs(c: Canvas, t: number): void {
+    this.tape?.draw(c, t);
   }
   dispose(): void {
     this.tape?.dispose();
