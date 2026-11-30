@@ -84,49 +84,59 @@
       client = null;
     };
   });
+  const reduceMotion =
+    typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   $effect(() => {
     if (!initialized || !client) return;
-    const changed = sample !== configuredSample;
-    if (changed) {
-      configuredSample = sample;
-      revision += 1;
-      ready = false;
-    }
-    const preset = {
-      id: 'studio-draft',
-      name: 'Studio',
-      description: '',
-      builtin: false,
-      params: $state.snapshot(params),
-    };
-    const plan = buildKineticPlan(lyrics, fxPlan, preset.id, 'studio', {
-      store: { ...store, presets: [preset, ...store.presets] },
-    });
-    try {
-      client.configure({
-        projectRevision: revision,
-        width: WIDTH,
-        height: HEIGHT,
-        lyrics,
-        fxPlan,
-        coverBytes,
-        demoCoverLabel: !coverBytes,
-        params: {
-          ...defaultParams(),
-          reduce: matchMedia('(prefers-reduced-motion: reduce)').matches,
-        },
-        style: defaultStyle(),
-        rangeStartMs: start,
-        rangeEndMs: start + duration,
-        visualization: { mode: 'standard', kinetic: plan },
-      });
+    const active = client;
+    // Read every input now so the effect tracks them; build and send once per frame, not once per slider tick.
+    const draft = $state.snapshot(params);
+    const current = $state.snapshot(store);
+    const cover = coverBytes;
+    const currentSample = sample;
+    const frame = requestAnimationFrame(() => {
+      const changed = currentSample !== configuredSample;
       if (changed) {
-        client.setPlaying(true, 'solo', 0);
-        playing = true;
+        configuredSample = currentSample;
+        revision += 1;
+        ready = false;
       }
-    } catch (cause) {
-      reportError(cause);
-    }
+      const preset = {
+        id: 'studio-draft',
+        name: 'Studio',
+        description: '',
+        builtin: false,
+        params: draft,
+      };
+      try {
+        const plan = buildKineticPlan(lyrics, fxPlan, preset.id, 'studio', {
+          store: { ...current, presets: [preset, ...current.presets] },
+        });
+        active.configure({
+          projectRevision: revision,
+          width: WIDTH,
+          height: HEIGHT,
+          lyrics,
+          fxPlan,
+          coverBytes: cover,
+          demoCoverLabel: !cover,
+          params: { ...defaultParams(), reduce: reduceMotion?.matches ?? false },
+          style: defaultStyle(),
+          rangeStartMs: start,
+          rangeEndMs: start + duration,
+          visualization: { mode: 'standard', kinetic: plan },
+        });
+        if (changed) {
+          active.setPlaying(true, 'solo', 0);
+          playing = true;
+        }
+      } catch (cause) {
+        reportError(cause);
+      }
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
   });
 </script>
 

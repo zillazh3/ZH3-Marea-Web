@@ -51,6 +51,7 @@ describe('PWA precache manifest and service worker lifecycle (T9.3, /app/ scope)
       'assets/landing-111.js',
       'assets/landing-222.css',
       'assets/InterTight-Bold-123.ttf',
+      'assets/Anton-Regular-abc12345.ttf',
       'assets/canvaskit-xyz999.wasm',
       'assets/export.worker-777.js.map',
       'app/sw.js',
@@ -68,6 +69,7 @@ describe('PWA precache manifest and service worker lifecycle (T9.3, /app/ scope)
     expect(list).not.toContain('/privacidad/index.html');
     expect(list).not.toContain('/assets/notFound-abc.js');
     expect(list).not.toContain('/assets/landing-111.js');
+    expect(list).not.toContain('/assets/Anton-Regular-abc12345.ttf');
     expect(list.some((u) => u.endsWith('.wasm'))).toBe(false);
     expect(list.some((u) => u.endsWith('.map'))).toBe(false);
     expect(list).not.toContain('/app/sw.js');

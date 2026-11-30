@@ -1,4 +1,5 @@
 import type { FxPlanData, Rgb } from '@/engine/wordfx/fxtypes';
+import type { AtmosphereFx } from './atmosphere-options';
 
 export const MOODS = [
   'stellar',
@@ -11,6 +12,16 @@ export const MOODS = [
   'euphoria',
 ] as const;
 export type Mood = (typeof MOODS)[number];
+export const MOOD_RECIPES: Record<Mood, readonly AtmosphereFx[]> = {
+  stellar: ['sparkles', 'shooting', 'dust'],
+  love: ['bokeh', 'pulse', 'sparkles'],
+  fire: ['embers', 'sparkles'],
+  rain: ['rain', 'dust'],
+  void: ['dust', 'orbits'],
+  memory: ['orbits', 'dust', 'bokeh'],
+  freedom: ['wind', 'aurora', 'shooting'],
+  euphoria: ['sparkles', 'shooting', 'bokeh', 'pulse'],
+};
 export const MOOD_TINTS: Record<Mood, Rgb> = {
   stellar: [190, 215, 255],
   love: [255, 140, 185],

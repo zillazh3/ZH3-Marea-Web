@@ -74,6 +74,14 @@ describe('kinetic engine', () => {
     const a = Array.from(sim.stateAt(3.2).x);
     expect(Array.from(sim.stateAt(3.2, false).x)).toEqual(a);
   });
+  it('repeats a tick and then continues without replaying', () => {
+    const sim = make('gravity');
+    const fresh = make('gravity');
+    const first = Array.from(sim.stateAt(2.5).y);
+    expect(Array.from(sim.stateAt(2.5).y)).toEqual(first);
+    expect(Array.from(sim.stateAt(2.51).y)).toEqual(Array.from(fresh.stateAt(2.51).y));
+    expect(Array.from(sim.stateAt(2.5).y)).toEqual(first);
+  });
 });
 
 function required<T>(value: T | undefined): T {

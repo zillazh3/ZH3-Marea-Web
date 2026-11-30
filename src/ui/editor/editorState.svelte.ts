@@ -126,6 +126,7 @@ export class EditorController {
   playing = $state(false);
   offsetMs = $state(0);
   durationMs = $state(1000);
+  private configureRaf: number | null = null;
   previewReady = $state(false);
   previewError = $state('');
   private presented = $state.raw<Pick<PreviewPosition, 'mode' | 'width' | 'height'> | null>(null);
@@ -384,7 +385,20 @@ export class EditorController {
     return params;
   }
 
+  /** Slider drags fire many inputs per frame; plans are rebuilt and cloned to the worker once per frame. */
+  private scheduleConfigure(): void {
+    if (this.configureRaf !== null) return;
+    this.configureRaf = requestAnimationFrame(() => {
+      this.configureRaf = null;
+      this.configureWorker();
+    });
+  }
+
   private configureWorker(): void {
+    if (this.configureRaf !== null) {
+      cancelAnimationFrame(this.configureRaf);
+      this.configureRaf = null;
+    }
     if (!this.project || !this.lyricsSpec) return;
     if (!this.client || !this.previewReady) {
       this.chromaFxPlan =
@@ -701,7 +715,7 @@ export class EditorController {
 
   private updateVisualization(patch: Partial<VisualizationSettings>): void {
     this.visualization = { ...this.visualization, ...patch };
-    this.configureWorker();
+    this.scheduleConfigure();
     this.markDirty();
   }
 
@@ -730,7 +744,7 @@ export class EditorController {
 
   updateLook(patch: Partial<LookState>): void {
     this.look = { ...this.look, ...patch };
-    this.configureWorker();
+    this.scheduleConfigure();
     this.markDirty();
   }
 
@@ -1141,6 +1155,8 @@ export class EditorController {
       this.scrubTimer = null;
     }
     if (this.saveTimer !== null) this.flushSave();
+    if (this.configureRaf !== null) cancelAnimationFrame(this.configureRaf);
+    this.configureRaf = null;
     this.client?.dispose();
     this.client = null;
     this.audioClock.dispose();

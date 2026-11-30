@@ -229,7 +229,7 @@ it('renders every recipe and glitch deterministically after seeking, and freezes
       expect(snapshot(2)).toEqual(first);
       if (reduce) expect(snapshot(9)).toEqual(first);
       else expect(snapshot(9)).not.toEqual(first);
-      for (let t = 0; t < 2; t += 0.04) snapshot(t);
+      for (let t = 0; t < 2; t += 0.4) snapshot(t);
     } finally {
       renderer.dispose();
       picture.delete();

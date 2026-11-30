@@ -3,22 +3,12 @@ import { lineText } from '@/engine/lyrics';
 import { sha1Uint64 } from '@/shared/sha1';
 import type { SceneSpec } from '../renderer';
 import type { Rgb } from '../style';
-import { type AtmosphereOptions, type AtmosphereFx, type GlitchSpan } from './atmosphere-options';
+import { type AtmosphereOptions, type GlitchSpan } from './atmosphere-options';
 import { autoGlitchSpans, buildIntensity, intensityAt } from './intensity';
 import { clamp, contrast, hash, mix, smooth } from './model';
-import { MOOD_TINTS, type Mood } from './mood';
+import { MOOD_RECIPES, MOOD_TINTS, type Mood } from './mood';
 import { Vhs } from './vhs';
 
-export const MOOD_RECIPES: Record<Mood, readonly AtmosphereFx[]> = {
-  stellar: ['sparkles', 'shooting', 'dust'],
-  love: ['bokeh', 'pulse', 'sparkles'],
-  fire: ['embers', 'sparkles'],
-  rain: ['rain', 'dust'],
-  void: ['dust', 'orbits'],
-  memory: ['orbits', 'dust', 'bokeh'],
-  freedom: ['wind', 'aurora', 'shooting'],
-  euphoria: ['sparkles', 'shooting', 'bokeh', 'pulse'],
-};
 const STAR_FACTORS: Record<Mood, number> = {
   stellar: 1,
   love: 0.8,

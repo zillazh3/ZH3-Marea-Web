@@ -11,6 +11,7 @@ import type { LyricsWithCredit } from './scene';
 import type { Style } from './style';
 import { Fonts } from './text';
 import type { Visualization, VisualizationMode } from './visualization';
+import { keepIfSame } from '@/shared/sameValue';
 
 const DT = 1 / 60;
 const MAX_STEPS = 6;
@@ -299,6 +300,19 @@ async function handleInit(canvas: OffscreenCanvas, w: number, h: number): Promis
   workerSelf.postMessage({ type: 'ready', gpu: target.gpu });
 }
 
+function sameVisualization(
+  prev: Visualization | undefined,
+  next: Visualization | undefined,
+): Visualization | undefined {
+  if (!prev || !next) return next;
+  const kept = keepIfSame(prev, next);
+  if (kept === prev) return prev;
+  // The kinetic plan is the expensive part: keep its identity when only colors or atmosphere changed.
+  return next.kinetic && prev.kinetic
+    ? { ...next, kinetic: keepIfSame(prev.kinetic, next.kinetic) }
+    : next;
+}
+
 function applyConfigure(seekToMs: number | null): void {
   if (!renderer || !target || !currentLyrics || !currentParams || !currentStyle) return;
   if (seekToMs !== null) pendingSeekMs = seekToMs;
@@ -377,10 +391,12 @@ function handleMessage(msg: WorkerRequest): void {
       height = msg.height;
       currentDemoLabel = msg.demoCoverLabel;
       currentParams = msg.params;
-      currentStyle = msg.style;
-      currentFxPlan = msg.fxPlan;
+      // postMessage clones every object; keep the old references when nothing changed so the renderer
+      // does not rebuild Chroma or reset kinetic simulations on an unrelated edit.
+      currentStyle = keepIfSame(currentStyle, msg.style);
+      currentFxPlan = keepIfSame(currentFxPlan, msg.fxPlan);
       currentFxDebug = msg.fxDebug;
-      currentVisualization = msg.visualization;
+      currentVisualization = sameVisualization(currentVisualization, msg.visualization);
       rangeStartMs = msg.rangeStartMs;
       rangeEndMs = Math.max(msg.rangeStartMs + 1, msg.rangeEndMs);
       if (firstInit || modeChanged || sizeChanged) {

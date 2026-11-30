@@ -17,13 +17,16 @@ export function buildPrecacheList(bundleFileNames: readonly string[]): string[] 
   const urls = new Set<string>(PUBLIC_SHELL_ASSETS);
   for (const name of bundleFileNames) {
     const clean = name.replace(/^\/+/, '');
+    // Anton only serves Chroma; it caches on first use through the lazy rule in the service worker.
     if (
       !clean ||
       clean === 'sw.js' ||
       clean === 'app/sw.js' ||
       clean === '_headers' ||
       (clean.endsWith('.html') && !clean.startsWith('app/')) ||
-      /^assets\/(?:main|en|landing|notFound|privacy(?:En)?|InterTight-Latin)-/i.test(clean)
+      /^assets\/(?:main|en|landing|notFound|privacy(?:En)?|InterTight-Latin|Anton-Regular)-/i.test(
+        clean,
+      )
     ) {
       continue;
     }

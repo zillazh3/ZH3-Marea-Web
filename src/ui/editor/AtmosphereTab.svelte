@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Rgb } from '@/engine/wordfx/fxtypes';
-  import { MOOD_RECIPES } from '@/render/chroma/atmosphere';
   import {
     DEFAULT_ATMOSPHERE,
     FX_IDS,
@@ -8,7 +7,7 @@
     type GlitchSpan,
   } from '@/render/chroma/atmosphere-options';
   import { autoGlitchSpans, INTENSITY_RATE } from '@/render/chroma/intensity';
-  import { MOODS } from '@/render/chroma/mood';
+  import { MOOD_RECIPES, MOODS } from '@/render/chroma/mood';
   import OptionSelect from '../components/OptionSelect.svelte';
   import Switch from '../components/Switch.svelte';
   import { i18n } from '../i18n.svelte';

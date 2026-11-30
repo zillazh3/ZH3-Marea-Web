@@ -153,6 +153,8 @@ export class LineSim {
   private maxTick: number;
   private events: ReturnType<typeof compileEvents>;
   private snaps = new Map<number, Snapshot>();
+  // States at tick n and n + 1 from the last stateAt call, so a repeat call at the same tick does not rewind.
+  private at: { n: number; a: State[]; b: State[] } | null = null;
   private trail: {
     tick: number;
     s: State[];
@@ -331,6 +333,7 @@ export class LineSim {
     );
     this.event = this.events.filter((e) => e[0] <= this.tick).length;
     this.snaps.clear();
+    this.at = null;
   }
   private pack(): Snapshot {
     return {
@@ -904,16 +907,20 @@ export class LineSim {
     const u = clamp((finite(timeS) - this.origin) / DT, 0, this.maxTick),
       n = Math.floor(u),
       frac = u - n;
-    if (n < this.tick) {
-      const key = Math.max(...[...this.snaps.keys()].filter((t) => t <= n));
-      const snapshot = this.snaps.get(key);
-      if (snapshot) this.restore(snapshot);
-      else this.reset();
+    if (this.at?.n !== n || this.tick !== n + 1) {
+      if (n < this.tick) {
+        const key = Math.max(...[...this.snaps.keys()].filter((t) => t <= n));
+        const snapshot = this.snaps.get(key);
+        if (snapshot) this.restore(snapshot);
+        else this.reset();
+      }
+      while (this.tick < n) this.step();
+      const start = copy(this.s);
+      this.step();
+      this.at = { n, a: start, b: this.s };
     }
-    while (this.tick < n) this.step();
-    const a = copy(this.s);
-    this.step();
-    const b = this.s;
+    const a = copy(this.at.a);
+    const b = this.at.b;
     const time = Math.min(timeS, this.origin + this.maxTick * DT);
     a.forEach((s, i) => {
       for (const key of Object.keys(s) as (keyof State)[])

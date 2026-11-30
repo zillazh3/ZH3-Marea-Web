@@ -215,6 +215,16 @@
     viewStart = clamp(viewStart, 0, Math.max(0, total - total / zoom));
   });
 
+  const COLOR_NAMES = [
+    '--surface-2',
+    '--faint',
+    '--muted',
+    '--accent',
+    '--accent-icon',
+    '--text',
+  ] as const;
+  let palette: { theme: string; colors: Record<string, string> } | null = null;
+
   $effect(() => {
     const activeTheme = theme.resolved;
     const element = canvas;
@@ -228,8 +238,18 @@
     if (element.width !== bitmapWidth) element.width = bitmapWidth;
     if (element.height !== bitmapHeight) element.height = bitmapHeight;
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    const colors = getComputedStyle(element);
-    const color = (name: string) => colors.getPropertyValue(name).trim();
+    // The effect re-runs at playback rate through `playhead`; resolve theme colors only when the theme changes.
+    if (palette?.theme !== activeTheme) {
+      const style = getComputedStyle(element);
+      palette = {
+        theme: activeTheme,
+        colors: Object.fromEntries(
+          COLOR_NAMES.map((name) => [name, style.getPropertyValue(name).trim()]),
+        ),
+      };
+    }
+    const colors = palette.colors;
+    const color = (name: (typeof COLOR_NAMES)[number]) => colors[name] ?? '';
     ctx.clearRect(0, 0, width, HEIGHT);
     ctx.fillStyle = color('--surface-2');
     ctx.fillRect(0, 0, width, HEIGHT);
