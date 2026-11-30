@@ -8,7 +8,6 @@
   import { configuredSourceUrl } from '../sourceUrl';
   import Ambient from './Ambient.svelte';
   import CommandPalette from './CommandPalette.svelte';
-  import DockSettings from './DockSettings.svelte';
   import MobilePlayer from './MobilePlayer.svelte';
   import Rail from './Rail.svelte';
   import SvgDefs from './SvgDefs.svelte';
@@ -74,7 +73,6 @@
   {/if}
 </main>
 
-<DockSettings />
 <MobilePlayer />
 <CommandPalette />
 <Toasts />

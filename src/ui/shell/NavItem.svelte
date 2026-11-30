@@ -108,9 +108,32 @@
     text-overflow: ellipsis;
   }
 
-  :global(.nav-item.dock.featured) .ico {
+  /* The Editor is a round gradient button; its label stays only for assistive tech. */
+  :global(.nav-item.dock.featured) {
+    width: 52px;
+    height: 52px;
+    grid-template-rows: 1fr;
+    border-radius: 50%;
     background: var(--grad);
-    border-radius: var(--r-ctl);
     color: var(--on-accent);
+    box-shadow: 0 8px 18px -8px var(--accent);
+  }
+
+  :global(.nav-item.dock.featured:hover) {
+    background: var(--grad-hover);
+  }
+
+  :global(.nav-item.dock.featured) .ico {
+    width: 100%;
+    height: 100%;
+    color: var(--on-accent);
+  }
+
+  :global(.nav-item.dock.featured) .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 </style>

@@ -136,12 +136,30 @@ test.describe('dock', () => {
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThan(700);
 
     await expect(page.getByRole('button', { name: /menú/ })).toHaveCount(0);
-    await expect(nav.getByRole('link')).toHaveCount(6);
+    await expect(nav.getByRole('link')).toHaveCount(7);
   });
 
-  test('reaches Ajustes from the top corner', async ({ page }) => {
+  test('centers the Editor between three links on each side', async ({ page }) => {
     await page.goto('/app/');
-    await page.getByRole('link', { name: 'Ajustes' }).click();
+    const nav = page.getByRole('navigation', { name: 'Principal' });
+    const links = nav.getByRole('link');
+    const centers = await links.evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return r.left + r.width / 2;
+      }),
+    );
+    expect(centers).toHaveLength(7);
+    expect(Math.abs((centers[3] ?? 0) - 390 / 2)).toBeLessThan(2);
+    await expect(links.nth(3)).toHaveAccessibleName('Editor');
+  });
+
+  test('reaches Ajustes from the dock', async ({ page }) => {
+    await page.goto('/app/');
+    await page
+      .getByRole('navigation', { name: 'Principal' })
+      .getByRole('link', { name: 'Ajustes' })
+      .click();
     await expect(page).toHaveURL(/\/app\/#settings$/);
   });
 
@@ -149,7 +167,7 @@ test.describe('dock', () => {
     await page.setViewportSize({ width: 844, height: 390 });
     await page.goto('/app/');
     const nav = page.getByRole('navigation', { name: 'Principal' });
-    await expect(nav.getByRole('link')).toHaveCount(6);
+    await expect(nav.getByRole('link')).toHaveCount(7);
     const box = await nav.boundingBox();
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThan(330);
     await expect(page.getByRole('button', { name: /menú/ })).toHaveCount(0);

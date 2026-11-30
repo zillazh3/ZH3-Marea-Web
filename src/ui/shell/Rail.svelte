@@ -67,12 +67,27 @@
     </button>
   {/if}
 
+  {#snippet editorItem(fab: boolean)}
+    <li class:fab>
+      <NavItem route="editor" icon="sliders-horizontal" label={m.nav.editor} featured={fab} />
+    </li>
+  {/snippet}
+  {#snippet oleajeItem()}
+    <li><NavItem route="oleaje" icon="audio-lines" label={m.nav.oleaje} /></li>
+  {/snippet}
+
   <ul class="nav">
     <li><NavItem route="home" icon="house" label={m.nav.home} /></li>
     <li><NavItem route="search" icon="search" label={m.nav.search} /></li>
-    <li><NavItem route="editor" icon="sliders-horizontal" label={m.nav.editor} featured /></li>
-    <li><NavItem route="oleaje" icon="audio-lines" label={m.nav.oleaje} /></li>
-    {#if !layout.isDock}<li class="sep" aria-hidden="true"></li>{/if}
+    {#if layout.isDock}
+      <!-- Dock: three slots on each side keep the Editor FAB exactly centered. -->
+      {@render oleajeItem()}
+      {@render editorItem(true)}
+    {:else}
+      {@render editorItem(false)}
+      {@render oleajeItem()}
+      <li class="sep" aria-hidden="true"></li>
+    {/if}
     <li><NavItem route="library" icon="library" label={m.nav.library} /></li>
     <li>
       <NavItem route="exports" icon="download" label={m.nav.exports}>
@@ -89,6 +104,9 @@
         {/snippet}
       </NavItem>
     </li>
+    {#if layout.isDock}
+      <li><NavItem route="settings" icon="settings" label={m.nav.settings} /></li>
+    {/if}
   </ul>
 
   {#if !layout.isDock}
@@ -156,6 +174,15 @@
 
   .dock .nav li {
     flex: 1;
+    min-width: 0;
+  }
+
+  /* The Editor keeps its own width so three equal slots sit on each side of it. */
+  .dock .nav li.fab {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    padding: 0 var(--space-1);
   }
 
   .sep {
