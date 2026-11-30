@@ -19,7 +19,6 @@ export const en: Messages = {
     oleaje: 'Oleaje',
     library: 'Library',
     exports: 'Exports',
-    libraryDock: 'Library',
     exportsDock: 'Exports',
     settings: 'Settings',
     label: 'Main',

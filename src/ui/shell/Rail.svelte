@@ -89,7 +89,7 @@
       <li class="sep" aria-hidden="true"></li>
     {/if}
     <li>
-      <NavItem route="library" icon="library" label={m.nav.library} dockLabel={m.nav.libraryDock} />
+      <NavItem route="library" icon="library" label={m.nav.library} />
     </li>
     <li>
       <NavItem route="exports" icon="download" label={m.nav.exports} dockLabel={m.nav.exportsDock}>
