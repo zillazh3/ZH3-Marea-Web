@@ -96,10 +96,13 @@
   :global(.nav-item.dock) {
     height: var(--nav-h-dock);
     grid-template-columns: 1fr;
-    grid-template-rows: 30px auto;
+    /* Content sits high so the tide wave (bottom 2px) never overlaps the label. */
+    grid-template-rows: 28px auto;
     justify-items: center;
-    align-content: center;
+    align-content: start;
+    padding-top: 4px;
     font-size: 10px;
+    line-height: 1.2;
     letter-spacing: -0.01em;
   }
 
@@ -121,6 +124,8 @@
     width: 52px;
     height: 52px;
     grid-template-rows: 1fr;
+    align-content: center;
+    padding-top: 0;
     border-radius: 50%;
     background: var(--grad);
     color: var(--on-accent);

@@ -27,7 +27,8 @@
       y: targetBox.top - railBox.top - rail.clientTop,
       width: targetBox.width,
       height: targetBox.height,
-      visible: true,
+      // The round dock Editor button is already highlighted; a square pill would peek out behind it.
+      visible: !(layout.isDock && target.classList.contains('featured')),
     };
   }
 
