@@ -41,7 +41,16 @@ export default defineConfig(({ mode }) => {
       zh3mareaPwaPlugin(),
       trailingSlashRedirectPlugin(),
     ],
-    worker: { format: 'es' },
+    worker: {
+      format: 'es',
+      rolldownOptions: {
+        // Workers need their own script URLs under the app's service worker scope.
+        output: {
+          entryFileNames: 'app/workers/[name]-[hash].js',
+          chunkFileNames: 'app/workers/[name]-[hash].js',
+        },
+      },
+    },
     optimizeDeps: {
       entries: ['app/index.html', 'src/render/preview.worker.ts', 'src/export/export.worker.ts'],
     },

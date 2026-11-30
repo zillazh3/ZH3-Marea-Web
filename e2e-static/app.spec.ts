@@ -54,6 +54,53 @@ async function openDemoInEditor(page: Page): Promise<void> {
 }
 
 test.describe('the app under its policy', () => {
+  test('opens Chroma offline after loading the production renderer once', async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/app/');
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+
+    const openChroma = async (): Promise<void> => {
+      await page.getByRole('button', { name: 'Probar con la canción demo' }).click();
+      await page.getByRole('combobox', { name: 'Visualización de letras' }).click();
+      await page.getByRole('option', { name: 'Chroma Kinetic' }).click();
+      await expect(page.locator('.preview')).toHaveAttribute('aria-busy', 'false', {
+        timeout: 20_000,
+      });
+      await expect(page.getByRole('combobox', { name: 'Formato' })).toHaveAttribute(
+        'data-value',
+        'square',
+      );
+    };
+    await openChroma();
+    await page.waitForFunction(async () => {
+      for (const key of await caches.keys()) {
+        const urls = (await (await caches.open(key)).keys()).map((request) => request.url);
+        if (
+          urls.some((url) => /canvaskit-.+\.wasm$/.test(url)) &&
+          urls.some((url) => /Anton-Regular-.+\.ttf$/.test(url))
+        )
+          return true;
+      }
+      return false;
+    });
+
+    await page.goto('about:blank');
+    await context.setOffline(true);
+    const response = await page.goto('/app/');
+    expect(response?.fromServiceWorker()).toBe(true);
+    await openChroma();
+  });
+
+  test('starts the Oleaje studio worker on the production build', async ({ page }) => {
+    await page.goto('/app/#oleaje');
+    await expect(page.getByRole('main').getByRole('button', { name: 'Pausar' })).toBeEnabled({
+      timeout: 20_000,
+    });
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
   test('walks every screen, the editor tabs, the palette and the data dialog', async ({ page }) => {
     await mockServices(page);
     await openDemoInEditor(page);
@@ -115,7 +162,8 @@ test.describe('the app under its policy', () => {
     await openDemoInEditor(page);
     await page.getByRole('button', { name: /Camino solo por la ciudad/ }).click();
     await expect(page.getByText(/Versos 1–1/)).toBeVisible();
-    await page.getByLabel('Formato').selectOption('square');
+    await page.getByRole('combobox', { name: 'Formato' }).click();
+    await page.getByRole('option', { name: 'Cuadrado 1080×1080' }).click();
 
     await page.getByRole('button', { name: 'Exportar', exact: true }).click();
     await expect(page.getByText(/Exportación en cola/)).toBeVisible();

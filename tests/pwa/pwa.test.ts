@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import {
   registerServiceWorker,
@@ -8,6 +9,34 @@ import {
 import { buildPrecacheList, precacheVersion, renderServiceWorker } from '../../tools/pwaPlugin';
 
 describe('PWA precache manifest and service worker lifecycle (T9.3, /app/ scope)', () => {
+  it('reuses immutable precached assets across Origin variants, preserving other Vary rules', () => {
+    const origin = 'https://marea.example';
+    const match = vi.fn().mockResolvedValue(new Response('cached'));
+    interface FetchEvent {
+      request: Request;
+      respondWith: (response: Promise<Response>) => void;
+    }
+    const handlers = new Map<string, (event: FetchEvent) => void>();
+    runInNewContext(renderServiceWorker('test', []), {
+      self: {
+        location: { origin },
+        addEventListener(type: string, handler: (event: FetchEvent) => void) {
+          handlers.set(type, handler);
+        },
+      },
+      caches: { match },
+      URL,
+    });
+    const fetch = handlers.get('fetch');
+    if (!fetch) throw new Error('Missing service worker fetch handler');
+    const asset = new Request(`${origin}/assets/Anton-Regular-DDTWnLuj.ttf`);
+    const api = new Request(`${origin}/api/deezer/search?q=marea`);
+    fetch({ request: asset, respondWith: vi.fn() });
+    fetch({ request: api, respondWith: vi.fn() });
+    expect(match).toHaveBeenNthCalledWith(1, asset, { ignoreVary: true });
+    expect(match).toHaveBeenNthCalledWith(2, api, { ignoreVary: false });
+  });
+
   it('includes /app/ shell, fonts, JS and CSS in precache while excluding landing HTML and CanvasKit WASM', () => {
     const list = buildPrecacheList([
       'index.html',

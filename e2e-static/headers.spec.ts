@@ -61,27 +61,33 @@ test.describe('headers served by wrangler dev from public/_headers', () => {
   test('every hashed asset is cached for a year; the workers get the app policy from their own response', async ({
     request,
   }) => {
-    const files = readdirSync(join(process.cwd(), 'dist', 'assets'));
     const samples = [
-      'app-',
-      'preview.worker-',
-      'export.worker-',
-      'canvaskit-',
-      'main-',
-      'InterTight-Latin',
-    ].map((prefix) => files.find((name) => name.startsWith(prefix)));
-    expect(samples.every(Boolean)).toBe(true);
-
-    for (const name of samples) {
-      const url = `/assets/${name ?? ''}`;
-      const response = await request.get(url);
-      expect(response.status(), url).toBe(200);
-      const headers = response.headers();
-      expect(headers['cache-control'], url).toBe('public, max-age=31536000, immutable');
-      expect(headers['content-security-policy'], url).toBe(
-        declared('/assets/*', 'content-security-policy'),
-      );
-      expect(headers['x-content-type-options'], url).toBe('nosniff');
+      {
+        directory: 'assets',
+        prefixes: ['app-', 'canvaskit-', 'main-', 'InterTight-Latin'],
+        policy: '/assets/*',
+      },
+      {
+        directory: 'app/workers',
+        prefixes: ['preview.worker-', 'export.worker-', 'chroma-'],
+        policy: '/app/*',
+      },
+    ];
+    for (const { directory, prefixes, policy } of samples) {
+      const files = readdirSync(join(process.cwd(), 'dist', directory));
+      for (const prefix of prefixes) {
+        const name = files.find((file) => file.startsWith(prefix));
+        if (!name) throw new Error(`Missing hashed build asset: ${directory}/${prefix}`);
+        const url = `/${directory}/${name}`;
+        const response = await request.get(url);
+        expect(response.status(), url).toBe(200);
+        const headers = response.headers();
+        expect(headers['cache-control'], url).toBe('public, max-age=31536000, immutable');
+        expect(headers['content-security-policy'], url).toBe(
+          declared(policy, 'content-security-policy'),
+        );
+        expect(headers['x-content-type-options'], url).toBe('nosniff');
+      }
     }
   });
 

@@ -47,6 +47,7 @@ export function renderServiceWorker(version: string, precacheUrls: readonly stri
 const CACHE_NAME = 'zh3marea-${version}';
 const PRECACHE = ${urlsJson};
 const LAZY_CACHE_RE = /\\.(?:wasm|js|css|ttf|svg|png|webmanifest)$/i;
+const HASHED_ASSET_RE = /^\\/(?:assets|app\\/workers)\\/[^/]+-[A-Za-z0-9_-]{8}\\.(?:wasm|js|css|ttf|woff2|svg|png)$/i;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -95,7 +96,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    caches.match(req).then((cached) => {
+    // A precache fetch and a script or worker fetch can carry different Origin headers.
+    caches.match(req, { ignoreVary: HASHED_ASSET_RE.test(url.pathname) }).then((cached) => {
       if (cached) return cached;
       return fetch(req).then((res) => {
         if (res.ok && LAZY_CACHE_RE.test(url.pathname)) {

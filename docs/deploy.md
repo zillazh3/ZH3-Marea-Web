@@ -71,8 +71,9 @@ The old `workers.dev` address keeps working unless you turn it off in the same S
 
 ## Headers and the 404 page
 
-- `public/_headers`: one strict policy for the landing, the privacy pages and the 404 (`/*`), one for the app (`/app/*`, and
-  `/assets/*` for the workers). Cloudflare adds the rules together, so the app rules first detach the general policy with
+- `public/_headers`: one strict policy for the landing, the privacy pages and the 404 (`/*`), and the app policy for `/app/*`
+  and shared build assets. Hashed worker scripts live under `/app/workers/` so the service worker can load them offline.
+  Cloudflare adds the rules together, so the app rules first detach the general policy with
   `! Content-Security-Policy`. Limits: 100 rules, one `*` per pattern.
 - `assets.not_found_handling: "404-page"` serves `dist/404.html` with status 404 for any unknown path.
 - Every change to `_headers` must pass `npm run test:e2e:static`, which serves the production build through `wrangler dev`.
