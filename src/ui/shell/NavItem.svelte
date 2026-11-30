@@ -103,6 +103,11 @@
     letter-spacing: -0.01em;
   }
 
+  /* Icons read a notch larger than their 10px label. */
+  :global(.nav-item.dock) .ico {
+    --icon-size: 24px;
+  }
+
   :global(.nav-item.dock) .label {
     opacity: 1;
     min-width: 0;
@@ -127,6 +132,7 @@
   }
 
   :global(.nav-item.dock.featured) .ico {
+    --icon-size: 26px;
     width: 100%;
     height: 100%;
     color: var(--on-accent);
