@@ -101,8 +101,8 @@ test.describe('static landing & app integration', () => {
     await expect(page).toHaveURL(`${staticUrl}/en/`);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('link', { name: 'Open the app' })).toHaveAttribute('href', '/app/');
-    // Story lyrics stay in their original Spanish text on the English page.
-    await expect(page.getByText(/Busca la canción que no te sueltas/)).toBeAttached();
+    // The English page shows the localized story lyrics.
+    await expect(page.getByText(/Find the song you can't let go/)).toBeAttached();
 
     await page.goto(`${staticUrl}/app/#settings`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ajustes');

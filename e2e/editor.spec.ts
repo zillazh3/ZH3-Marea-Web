@@ -402,9 +402,10 @@ test.describe('editor', () => {
     await expect(start).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(timeline).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      390,
-    );
+    // The shell's margin-left transition from the rail to the dock layout is still running right after the resize.
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(390);
     await page.getByRole('button', { name: 'Añadir en el cursor' }).click();
     await expect(start).toBeVisible();
     const addedMid = (Number(await start.inputValue()) + Number(await end.inputValue())) / 2;
