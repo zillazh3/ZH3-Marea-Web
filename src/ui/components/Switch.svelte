@@ -45,6 +45,15 @@
     transition: transform var(--dur-ui) var(--ease);
   }
 
+  /* Touch: grow the hit area to 44px without changing the look. */
+  @media (pointer: coarse) {
+    button::before {
+      content: '';
+      position: absolute;
+      inset: -11px -4px;
+    }
+  }
+
   button:disabled {
     opacity: 0.45;
     cursor: not-allowed;

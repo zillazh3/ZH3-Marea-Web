@@ -57,4 +57,17 @@
     opacity: 0.45;
     cursor: not-allowed;
   }
+
+  /* Touch: grow the hit area to 44px without changing the look. */
+  @media (pointer: coarse) {
+    button {
+      position: relative;
+    }
+
+    button::before {
+      content: '';
+      position: absolute;
+      inset: -4px 0;
+    }
+  }
 </style>

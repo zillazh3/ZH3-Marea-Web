@@ -90,7 +90,7 @@
     pointer-events: none;
   }
 
-  /* Bottom dock: icon over label, five equal slots. */
+  /* Bottom dock: icon over label, equal slots. */
   :global(.nav-item.dock) {
     height: var(--nav-h-dock);
     grid-template-columns: 1fr;
@@ -102,6 +102,10 @@
 
   :global(.nav-item.dock) .label {
     opacity: 1;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   :global(.nav-item.dock.featured) .ico {

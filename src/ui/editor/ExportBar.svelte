@@ -245,7 +245,8 @@
   .mode-scroll {
     max-width: 100%;
     overflow-x: auto;
-    scrollbar-width: none;
+    /* A visible thin scrollbar tells phone users the strip scrolls. */
+    scrollbar-width: thin;
   }
 
   .format-select {

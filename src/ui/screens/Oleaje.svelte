@@ -813,7 +813,7 @@
   .assign .field {
     margin-top: 16px;
   }
-  @media (max-width: 900px) {
+  @media (max-width: 980px) {
     .studio,
     .assign {
       grid-template-columns: 1fr;
@@ -825,7 +825,7 @@
       gap: 28px;
     }
   }
-  @media (max-width: 420px) {
+  @media (max-width: 760px) {
     .preview-source {
       grid-template-columns: minmax(0, 1fr);
     }
