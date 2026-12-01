@@ -1,4 +1,5 @@
 import type {
+  Canvas,
   CanvasKit,
   ColorFilter,
   Image,
@@ -18,7 +19,16 @@ export const GRAIN_TILE = 128;
 export const CENTER_Y = 0.35;
 export const CHROMA_MIN_PX = 0.3;
 export const BLUR_MIN_PX = 0.4;
+/** Letters over this size get a glow sprite of this size, drawn scaled up: the glow is a heavy blur and a 400 px word would blur a megapixel per letter. */
+export const GLOW_SPRITE_MAX_PX = 128;
 export const WHITE: Rgb = [255, 255, 255];
+
+/** `img` is `scale` times the letter's size (1 up to GLOW_SPRITE_MAX_PX); `pad` is in full-size px. */
+export interface GlowSprite {
+  readonly img: Image;
+  readonly pad: number;
+  readonly scale: number;
+}
 
 export interface LetterBox {
   readonly ch: string;
@@ -88,7 +98,7 @@ export class WordfxRenderCaches {
   private readonly tintCfCache = new Map<number, ColorFilter>();
   private readonly lettersCache = new Map<string, readonly LetterBox[]>();
   private readonly blobsCache = new Map<string, readonly TextBlob[]>();
-  private readonly glowSprites = new Map<string, { img: Image; pad: number }>();
+  private readonly glowSprites = new Map<string, GlowSprite>();
   private readonly grainTiles = new Map<number, Image>();
   private disposed = false;
 
@@ -183,22 +193,17 @@ export class WordfxRenderCaches {
     return out;
   }
 
-  glowSprite(
-    fonts: Fonts,
-    ch: string,
-    size: number,
-    w: number,
-    tier: 0 | 1 | 2,
-  ): { img: Image; pad: number } {
+  glowSprite(fonts: Fonts, ch: string, size: number, w: number, tier: 0 | 1 | 2): GlowSprite {
     const sigmaEm = FX.glowSigmas[tier];
     const key = `${ch}\0${String(size)}\0${String(tier)}`;
     const hit = lruGet(this.glowSprites, key);
     if (hit) return hit;
 
-    const sigma = sigmaEm * size;
+    const scale = Math.min(1, GLOW_SPRITE_MAX_PX / size);
+    const sigma = sigmaEm * size * scale;
     const pad = Math.ceil(3 * sigma);
-    const surfW = Math.max(1, Math.ceil(w) + 2 * pad);
-    const surfH = Math.max(1, Math.ceil((FX.glowAsc + FX.glowDesc) * size) + 2 * pad);
+    const surfW = Math.max(1, Math.ceil(w * scale) + 2 * pad);
+    const surfH = Math.max(1, Math.ceil((FX.glowAsc + FX.glowDesc) * size * scale) + 2 * pad);
     const surf = this.ck.MakeSurface(surfW, surfH);
     if (!surf) {
       throw new Error('CanvasKit failed to allocate glow sprite surface.');
@@ -207,15 +212,39 @@ export class WordfxRenderCaches {
     p.setAntiAlias(true);
     p.setColor(rgba4f(WHITE, 1));
     p.setMaskFilter(this.maskBlur(sigma));
-    surf.getCanvas().drawTextBlob(fonts.text(ch, size, true).blob, pad, pad + FX.glowAsc * size, p);
+    surf
+      .getCanvas()
+      .drawTextBlob(
+        fonts.text(ch, size * scale, true).blob,
+        pad,
+        pad + FX.glowAsc * size * scale,
+        p,
+      );
     p.delete();
     const img = surf.makeImageSnapshot();
     surf.dispose();
-    const entry = { img, pad };
+    const entry = { img, pad: pad / scale, scale };
     lruSet(this.glowSprites, key, entry, 240, (v) => {
       v.img.delete();
     });
     return entry;
+  }
+
+  /** Draws a glow sprite with its top-left corner (pad included) at (x, y), scaled back up when it was made small. */
+  drawGlowSprite(canvas: Canvas, sprite: GlowSprite, x: number, y: number, paint: Paint): void {
+    const { img, scale } = sprite;
+    if (scale >= 1) {
+      canvas.drawImageOptions(img, x, y, this.ck.FilterMode.Linear, this.ck.MipmapMode.None, paint);
+      return;
+    }
+    canvas.drawImageRectOptions(
+      img,
+      this.ck.XYWHRect(0, 0, img.width(), img.height()),
+      this.ck.XYWHRect(x, y, img.width() / scale, img.height() / scale),
+      this.ck.FilterMode.Linear,
+      this.ck.MipmapMode.None,
+      paint,
+    );
   }
 
   grainTile(variant: number): Image {

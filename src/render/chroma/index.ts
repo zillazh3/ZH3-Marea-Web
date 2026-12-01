@@ -1,6 +1,13 @@
 import { required } from './model';
 import type { Canvas, CanvasKit, Paint, TextBlob } from 'canvaskit-wasm';
-import { LineSim, type Glyph, type KineticParams, type WordSpan } from '@/engine/kinetic';
+import {
+  LineSim,
+  type Frame,
+  type Glyph,
+  type GlyphPose,
+  type KineticParams,
+  type WordSpan,
+} from '@/engine/kinetic';
 import type { Syllable } from '@/engine/lyrics';
 import { D_MIN, POST, PROFILES, TAIL, bump } from '@/engine/motion';
 import { pyRound } from '@/shared/pycompat';
@@ -8,7 +15,11 @@ import type { SceneSpec } from '../renderer';
 import { WM_SIZE } from '../overlays';
 import type { Rgb } from '../style';
 import { Fonts } from '../text';
-import { planRmsAt } from '@/engine/wordfx/planLookup';
+import type { FxParams } from '@/engine/wordfx/fxtypes';
+import { planRmsAt, planStrainAt } from '@/engine/wordfx/planLookup';
+import type { KineticPose, KineticView } from '../oleaje';
+import { backdropDarkFactor, WordfxRenderCaches, type LetterBox } from '../wordfx/caches';
+import { drawWordFx } from '../wordfx/draw';
 import { detectMood, MOOD_BLUR, MOOD_TINTS, type Mood } from './mood';
 import { SemanticFx } from './semantic';
 import { Atmosphere } from './atmosphere';
@@ -54,6 +65,8 @@ interface InkWord extends ChromaWord {
   fullInkAt: number;
   /** An Oleaje assignment plays as authored, without the Chroma rebound. */
   assigned: boolean;
+  /** The parameters its simulation runs with (an assignment's own, untouched). */
+  kinetic: Partial<KineticParams>;
 }
 interface TimedCard extends ChromaCard {
   outStart: number;
@@ -69,8 +82,11 @@ interface InkCard extends Omit<TimedCard, 'words'> {
 const CARD_CACHE_SIZE = 32;
 /** em above the baseline that letters rotate and scale around (desktop CENTER_Y). */
 const CENTER_Y = 0.35;
-/** No letter travels farther than this from its anchor. */
-const REACH_EM = 0.3;
+/** Limits of a letter's pose (em / radians / scale delta): Chroma's own motion stays close to its slot, an Oleaje assignment does not. */
+const NARROW = { reach: 0.3, turn: 0.45, lo: -0.4, hi: 0.5 } as const;
+const WIDE = { reach: 4, turn: 3.2, lo: -0.9, hi: 1.5 } as const;
+/** The word-level blur and the ghost trail cost ~250 and ~70 ms a frame on a 400 px word, and Oleaje's own trails already cover them. */
+const GLOW_MIN_CONTRAST = 1.4;
 /** Desktop default animation slider; the web has no control for it yet. */
 const ANIMATION = 0.65;
 const DEFAULT_ANIMATION = 0.65;
@@ -152,6 +168,10 @@ export class ChromaRenderer {
   >();
   private disposed = false;
   private readonly mood: Mood;
+  private readonly wfx: WordfxRenderCaches;
+  /** The phrase's background colour of the frame being drawn (a word's glow must read against it). */
+  private backdrop: Rgb = BLUE;
+  private readonly fxParamCache = new Map<string, FxParams>();
   private readonly semantic: SemanticFx;
   private readonly atmosphere: Atmosphere;
 
@@ -170,6 +190,7 @@ export class ChromaRenderer {
     this.mood = atmosphere.mood === 'auto' ? detectMood(spec.fxPlan) : atmosphere.mood;
     this.atmosphere = new Atmosphere(ck, spec, atmosphere, this.mood);
     this.semantic = new SemanticFx(ck);
+    this.wfx = new WordfxRenderCaches(ck);
     this.paint = new ck.Paint();
     this.paint.setAntiAlias(true);
     this.stroke = new ck.Paint();
@@ -325,6 +346,7 @@ export class ChromaRenderer {
           this.spec.visualization?.mode === 'chroma'
             ? this.spec.visualization.kinetic?.[`${String(card.line)}:${String(word.index)}`]
             : undefined;
+        const kinetic = this.kineticParams(word, hero, pace, assignment?.params);
         let sim: LineSim | null = null;
         if (!this.spec.params.reduce && !card.approx && letters.length) {
           // Desktop ids a simulated word as index * 64 + syllable, so per-glyph random draws match.
@@ -342,20 +364,13 @@ export class ChromaRenderer {
             p.begin / 1000,
             Math.max(p.begin, p.end) / 1000,
           ]);
-          sim = new LineSim(
-            glyphs,
-            spans,
-            this.kineticParams(word, hero, pace, assignment?.params),
-            card.seed,
-            [-3, -3, width / size + 3, 3],
-            {
-              lineStartS: card.begin,
-              lineEndS: card.end,
-              originS: card.begin - 0.15,
-              leadS: 0.1,
-              tailS: 0.6,
-            },
-          );
+          sim = new LineSim(glyphs, spans, kinetic, card.seed, [-3, -3, width / size + 3, 3], {
+            lineStartS: card.begin,
+            lineEndS: card.end,
+            originS: card.begin - 0.15,
+            leadS: 0.1,
+            tailS: 0.6,
+          });
         }
         const beats = [
           ...new Set(word.parts.filter((p) => p.text.trim()).map((p) => p.begin / 1000)),
@@ -389,6 +404,7 @@ export class ChromaRenderer {
           beats,
           fullInkAt,
           assigned: assignment !== undefined,
+          kinetic,
         });
       });
     });
@@ -431,7 +447,7 @@ export class ChromaRenderer {
     );
   }
 
-  /** Desktop `_kin_params`: an Oleaje assignment plays as authored, only readability is protected. */
+  /** Desktop `_kin_params`: an Oleaje assignment plays exactly as authored. */
   private kineticParams(
     word: ChromaWord,
     hero: boolean,
@@ -441,16 +457,7 @@ export class ChromaRenderer {
     // A fast word settles sooner (rounded so words of similar pace share one rhythm).
     const settle = Math.max(0.08, pyRound((0.42 * pace) / 0.02) * 0.02),
       release = Math.max(0.1, pyRound((0.35 * pace) / 0.02) * 0.02);
-    if (assigned)
-      return {
-        ...assigned,
-        intensity: Math.min(1.2, assigned.intensity),
-        settleS: Math.max(assigned.settleS, pyRound((0.7 * settle) / 0.02) * 0.02),
-        releaseS: Math.max(assigned.releaseS, pyRound((0.7 * release) / 0.02) * 0.02),
-        activeGain: Math.max(assigned.activeGain, hero ? 0.08 : 0.04),
-        trails: assigned.trails || hero,
-        blur: assigned.blur || hero,
-      };
+    if (assigned) return { ...assigned };
     return {
       behavior: word.category ? BEHAVIORS[word.category as keyof typeof BEHAVIORS] : 'elastic',
       intensity: word.category ? (hero ? 1 : 0.7) : 0.9,
@@ -473,6 +480,7 @@ export class ChromaRenderer {
       { width: w } = this.spec;
     const inverted = this.leads[upperBound(this.leadStarts, t) - 1]?.inverted ?? false;
     const [bg, fg, accent] = required(this.palettes[Number(inverted)]);
+    this.backdrop = bg;
     canvas.clear(this.ck.Color(...bg));
     this.atmosphere.draw(canvas, t, bg, fg);
     const visible = this.cards.slice(upperBound(this.prefixEnds, t), upperBound(this.starts, t));
@@ -730,7 +738,7 @@ export class ChromaRenderer {
       amp = reduce
         ? 0
         : (ANIMATION / DEFAULT_ANIMATION) *
-          (0.5 + 0.5 * word.pace) *
+          (word.assigned ? 1 : 0.5 + 0.5 * word.pace) *
           (1 - smooth((t - word.end - EXIT_RIPPLE_S) / EXIT_SETTLE_S));
     let sx = 1,
       sy = 1,
@@ -799,8 +807,14 @@ export class ChromaRenderer {
       for (const letter of word.letters)
         canvas.drawTextBlob(letter.blob, letter.x - size * 0.14, 0, this.paint);
     }
+    const limit = word.assigned ? WIDE : NARROW;
     const poses = amp ? word.sim?.sample(t) : undefined;
     const extras = amp ? word.sim?.stateAt(t, true) : undefined;
+    if (this.drawsFx(card, word)) {
+      this.fxWord(canvas, card, word, t, ink, alpha, amp, poses, extras);
+      canvas.restore();
+      return;
+    }
     if (extras) {
       const copy = (
         i: number,
@@ -818,8 +832,8 @@ export class ChromaRenderer {
         const reveal = Math.min(0.1, Math.max(0, part.end - part.begin) * 0.0004);
         if (t < part.begin / 1000 + reveal || level < 0.01) return;
         const anchor = (letter.x + letter.width / 2) / size;
-        const dx = Math.max(-0.3, Math.min(0.3, x - anchor)) * amp,
-          dy = Math.max(-0.3, Math.min(0.3, y + CENTER_Y)) * amp;
+        const dx = Math.max(-limit.reach, Math.min(limit.reach, x - anchor)) * amp,
+          dy = Math.max(-limit.reach, Math.min(limit.reach, y + CENTER_Y)) * amp;
         canvas.save();
         canvas.translate(letter.x + letter.width / 2 + dx * size, (-CENTER_Y + dy) * size);
         canvas.rotate((rotation * 180) / Math.PI, 0, 0);
@@ -879,44 +893,12 @@ export class ChromaRenderer {
         begin = part.begin / 1000,
         elapsed = t - begin;
       if (!card.approx && elapsed < 0) return;
-      const next = word.parts.find((p) => p.begin > part.begin)?.begin ?? part.begin + 200;
-      const reveal = this.spec.params.reduce
-        ? 0
-        : Math.min(0.1, Math.max(0, part.end - part.begin) * 0.0004, (next - part.begin) / 2000);
       const pose = poses?.[i],
-        anchor = (letter.x + letter.width / 2) / size;
-      let dx = Math.max(-REACH_EM, Math.min(REACH_EM, ((pose?.x ?? anchor) - anchor) * amp));
-      const bounce = this.rebound(card, word, part, letter, reveal, t);
-      let dy = Math.max(
-        -REACH_EM,
-        Math.min(REACH_EM, ((pose?.y ?? -CENTER_Y) + CENTER_Y - REBOUND.lift * bounce) * amp),
-      );
-      const held = (part.end - part.begin) / 1000 >= 0.8;
-      const front = ((elapsed / 1.2) % 1) * (letter.count + 1.5) - 0.75;
-      const wave = held
-        ? smooth((elapsed - 0.3) / 0.3) *
-          (1 - smooth((elapsed - (part.end - part.begin) / 1000 + 0.3) / 0.3)) *
-          Math.exp(-(((front - letter.ordinal) / 0.85) ** 2)) *
-          amp
-        : 0;
-      dy -= 0.1 * wave;
-      const swell = REBOUND.swell * bounce;
-      const scaleX =
-        1 + Math.max(-0.4, Math.min(0.5, ((pose?.scaleX ?? 1) - 1 + swell) * amp)) + 0.08 * wave;
-      const scaleY =
-        1 + Math.max(-0.4, Math.min(0.5, ((pose?.scaleY ?? 1) - 1 + swell) * amp)) + 0.08 * wave;
-      const marginX = Math.max(
-        0,
-        (this.right - this.left - word.width * card.sx) / 2 / (size * card.sx),
-      );
-      dx = Math.max(-marginX, Math.min(marginX, dx));
+        { dx, dy, rot, scaleX, scaleY, wave } = this.letterPose(card, word, letter, t, amp, pose),
+        reveal = this.reveal(word, part);
       canvas.save();
       canvas.translate(letter.x + letter.width / 2 + dx * size, -size * CENTER_Y + dy * size);
-      canvas.rotate(
-        ((Math.max(-0.45, Math.min(0.45, pose?.rotation ?? 0)) * 180) / Math.PI) * amp,
-        0,
-        0,
-      );
+      canvas.rotate((rot * 180) / Math.PI, 0, 0);
       canvas.scale(scaleX, scaleY);
       canvas.translate(-letter.width / 2, size * CENTER_Y);
       if (!card.approx && elapsed < reveal) {
@@ -951,6 +933,231 @@ export class ChromaRenderer {
       canvas.restore();
     });
     canvas.restore();
+  }
+
+  /** Seconds a syllable's ink takes to open upwards. */
+  private reveal(word: InkWord, part: Syllable): number {
+    if (this.spec.params.reduce) return 0;
+    const next = word.parts.find((p) => p.begin > part.begin)?.begin ?? part.begin + 200;
+    return Math.min(0.1, Math.max(0, part.end - part.begin) * 0.0004, (next - part.begin) / 2000);
+  }
+
+  /**
+   * One letter's final pose: the simulation plus Chroma's syllable rebound and the held-syllable wave, kept on the stage.
+   * An Oleaje assignment is bound only by the stage; Chroma's own motion also keeps a short reach and soft limits.
+   */
+  private letterPose(
+    card: InkCard,
+    word: InkWord,
+    letter: Letter,
+    t: number,
+    amp: number,
+    pose: GlyphPose | undefined,
+  ): { dx: number; dy: number; rot: number; scaleX: number; scaleY: number; wave: number } {
+    const size = word.size,
+      part = required(word.parts[letter.syllable]),
+      elapsed = t - part.begin / 1000,
+      limit = word.assigned ? WIDE : NARROW,
+      reveal = this.reveal(word, part),
+      anchor = (letter.x + letter.width / 2) / size,
+      bounce = this.rebound(card, word, part, letter, reveal, t);
+    let dx = Math.max(-limit.reach, Math.min(limit.reach, ((pose?.x ?? anchor) - anchor) * amp));
+    let dy = Math.max(
+      -limit.reach,
+      Math.min(limit.reach, ((pose?.y ?? -CENTER_Y) + CENTER_Y - REBOUND.lift * bounce) * amp),
+    );
+    const held = (part.end - part.begin) / 1000 >= 0.8;
+    const front = ((elapsed / 1.2) % 1) * (letter.count + 1.5) - 0.75;
+    const wave = held
+      ? smooth((elapsed - 0.3) / 0.3) *
+        (1 - smooth((elapsed - (part.end - part.begin) / 1000 + 0.3) / 0.3)) *
+        Math.exp(-(((front - letter.ordinal) / 0.85) ** 2)) *
+        amp
+      : 0;
+    dy -= 0.1 * wave;
+    const swell = REBOUND.swell * bounce,
+      stretch = (value: number | undefined): number =>
+        1 + Math.max(limit.lo, Math.min(limit.hi, ((value ?? 1) - 1 + swell) * amp)) + 0.08 * wave;
+    if (word.assigned) {
+      // Anywhere in the lane: the letter's rest position plus its offset stays between the stage margins.
+      const rest = word.x + card.sx * (letter.x + letter.width / 2),
+        unit = size * card.sx;
+      dx = Math.max((this.left - rest) / unit, Math.min((this.right - rest) / unit, dx));
+    } else {
+      const marginX = Math.max(
+        0,
+        (this.right - this.left - word.width * card.sx) / 2 / (size * card.sx),
+      );
+      dx = Math.max(-marginX, Math.min(marginX, dx));
+    }
+    return {
+      dx,
+      dy,
+      rot: Math.max(-limit.turn, Math.min(limit.turn, pose?.rotation ?? 0)) * amp,
+      scaleX: stretch(pose?.scaleX),
+      scaleY: stretch(pose?.scaleY),
+      wave,
+    };
+  }
+
+  /** Words with a WordFX effect are drawn by the editor's own letter renderer (glow, chromatic split, grain, particles...). */
+  private drawsFx(card: InkCard, word: InkWord): boolean {
+    return (
+      word.fx !== null &&
+      word.crack <= 0 &&
+      word.letters.length > 0 &&
+      !this.spec.params.reduce &&
+      !card.approx &&
+      !card.background
+    );
+  }
+
+  /** The word's WordFX params in Chroma's two inks, without the word blur and ghost trail that cost most of a frame on a huge word. */
+  private fxParams(word: InkWord, color: Rgb): FxParams {
+    const fx = word.fx;
+    if (!fx) throw new Error('A word without WordFX has no fx params');
+    const key = `${String(word.index)}|${String(word.begin)}|${color.join(',')}|${this.backdrop.join(',')}`;
+    let params = this.fxParamCache.get(key);
+    if (!params) {
+      const hue = fx.params.glowColor ?? fx.params.colorFrom,
+        glow =
+          [0, 0.3, 0.6, 1]
+            .map((m) => mix(hue, color, m))
+            .find((c) => contrast(c, this.backdrop) >= GLOW_MIN_CONTRAST) ?? color;
+      params = {
+        ...fx.params,
+        colorFrom: color,
+        colorTo: color,
+        oscHz: 0,
+        tintSpread: '',
+        spacingEm: 0,
+        blurEm: 0,
+        trail: 0,
+        glowColor: glow,
+      };
+      if (this.fxParamCache.size > 256) this.fxParamCache.clear();
+      this.fxParamCache.set(key, params);
+    }
+    return params;
+  }
+
+  /** The per-letter pose WordFX draws with: Chroma's bounded poses, each letter's reveal in `alpha`, and the simulation's trails and echoes. */
+  private kineticView(
+    card: InkCard,
+    word: InkWord,
+    t: number,
+    amp: number,
+    poses: GlyphPose[] | undefined,
+    extras: Frame | undefined,
+  ): KineticView {
+    const size = word.size,
+      limit = word.assigned ? WIDE : NARROW,
+      none: KineticPose = {
+        dx: 0,
+        dy: 0,
+        rot: 0,
+        sx: 1,
+        sy: 1,
+        alpha: 1,
+        flash: 0,
+        sep: 0,
+        cut: 0,
+        vx: 0,
+        vy: 0,
+      },
+      own = word.letters.map((letter, i): KineticPose => {
+        const pose = poses?.[i],
+          p = this.letterPose(card, word, letter, t, amp, pose),
+          part = required(word.parts[letter.syllable]),
+          elapsed = t - part.begin / 1000,
+          reveal = this.reveal(word, part),
+          shown =
+            elapsed < 0
+              ? 0
+              : elapsed >= reveal
+                ? 1
+                : 0.42 + 0.58 * (1 - (1 - elapsed / reveal) ** 3);
+        return {
+          ...none,
+          dx: p.dx,
+          dy: p.dy,
+          rot: p.rot,
+          sx: p.scaleX,
+          sy: p.scaleY,
+          alpha: shown * (pose?.alpha ?? 1),
+          flash: pose?.flash ?? 0,
+          sep: (pose?.splitSep ?? 0) * amp,
+          cut: pose?.splitAngle ?? 0,
+          vx: pose?.vx ?? 0,
+          vy: pose?.vy ?? 0,
+        };
+      }),
+      // A past pose or an echo copy, relative to its letter's anchor and bounded like the letter itself.
+      copy = (
+        i: number,
+        x: number,
+        y: number,
+        rot: number,
+        sx: number,
+        sy: number,
+        alpha: number,
+      ): KineticPose => {
+        const letter = word.letters[i],
+          anchor = letter ? (letter.x + letter.width / 2) / size : x;
+        return {
+          ...none,
+          dx: Math.max(-limit.reach, Math.min(limit.reach, x - anchor)) * amp,
+          dy: Math.max(-limit.reach, Math.min(limit.reach, y + CENTER_Y)) * amp,
+          rot,
+          sx: 1 + (sx - 1) * amp,
+          sy: 1 + (sy - 1) * amp,
+          alpha,
+        };
+      },
+      kept = (k: number): boolean => !extras || (extras.trails.length - 1 - k) % 2 === 0;
+    return {
+      poses: own,
+      trails: (extras?.trails ?? [])
+        .filter((_, k) => kept(k))
+        .map((trail) =>
+          trail.map((p, i) => copy(i, p.x, p.y, p.rotation, p.scaleX, p.scaleY, p.alpha)),
+        ),
+      trailAlpha: Array.from(extras?.trailAlpha ?? []).filter((_, k) => kept(k)),
+      ghosts: (extras?.ghosts ?? []).map((g) => ({
+        glyph: g.glyph,
+        pose: copy(g.glyph, g.x, g.y, g.rotation, g.scale, g.scale, g.alpha),
+      })),
+      blur: !!extras && !!word.kinetic.blur,
+      echo: word.kinetic.behavior === 'echo',
+    };
+  }
+
+  private fxWord(
+    canvas: Canvas,
+    card: InkCard,
+    word: InkWord,
+    t: number,
+    ink: Rgb,
+    alpha: number,
+    amp: number,
+    poses: GlyphPose[] | undefined,
+    extras: Frame | undefined,
+  ): void {
+    const fx = word.fx;
+    if (!fx) return;
+    const plan = this.spec.fxPlan,
+      params = this.fxParams(word, ink),
+      letters: LetterBox[] = word.letters.map((l) => ({ ch: l.ch, x: l.x, w: l.width }));
+    drawWordFx(canvas, this.wfx, this.fonts, { ...fx, params }, letters, 0, 0, word.size, t, {
+      rms: planRmsAt(plan, t),
+      strain: planStrainAt(plan, t),
+      reduce: false,
+      onsets: word.letters.map((l) => required(word.parts[l.syllable]).begin / 1000),
+      wipeAlpha: alpha,
+      adaptedParams: params,
+      darkFactor: backdropDarkFactor(this.backdrop),
+      kinetic: this.kineticView(card, word, t, amp, poses, extras),
+    });
   }
 
   private crack(
@@ -1201,6 +1408,7 @@ export class ChromaRenderer {
     this.stroke.delete();
     this.semantic.dispose();
     this.atmosphere.dispose();
+    this.wfx.dispose();
     if (this.ownsFonts) this.fonts.dispose();
   }
 }

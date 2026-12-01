@@ -505,12 +505,11 @@ export function drawWordFx(
       enterLetter(canvas, st, lx + L.w / 2, cy, size);
       caches.pGlow.setAlphaf(a);
       caches.pGlow.setColorFilter(caches.tintCf(gcol));
-      canvas.drawImageOptions(
-        sprite.img,
+      caches.drawGlowSprite(
+        canvas,
+        sprite,
         lx - sprite.pad,
         base - FX.glowAsc * size - sprite.pad,
-        ck.FilterMode.Linear,
-        ck.MipmapMode.None,
         caches.pGlow,
       );
       if (addInner && st.glow > 0.25) {
@@ -521,12 +520,11 @@ export function drawWordFx(
           const s0 = caches.glowSprite(fonts, L.ch, size, L.w, 0);
           caches.pPlus.setAlphaf(aPlus);
           caches.pPlus.setColorFilter(caches.tintCf(innerCol));
-          canvas.drawImageOptions(
-            s0.img,
+          caches.drawGlowSprite(
+            canvas,
+            s0,
             lx - s0.pad,
             base - FX.glowAsc * size - s0.pad,
-            ck.FilterMode.Linear,
-            ck.MipmapMode.None,
             caches.pPlus,
           );
         }
