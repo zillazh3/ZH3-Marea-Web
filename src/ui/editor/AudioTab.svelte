@@ -34,9 +34,11 @@
     await editor.setAudioFile(file);
   }
 
-  function formatSignedMs(ms: number): string {
-    const rounded = Math.round(ms);
-    return `${rounded >= 0 ? `+${String(rounded)}` : String(rounded)} ms`;
+  function setOffset(ms: number): void {
+    const [lo, hi] = LOCAL_OFFSET_RANGE;
+    const value = Math.min(hi, Math.max(lo, Math.round(ms)));
+    localOffsetMs = value;
+    editor.setAudioOffset(value);
   }
 
   $effect(() => {
@@ -154,12 +156,26 @@
         aria-label={m.offset}
         value={Math.round(localOffsetMs)}
         oninput={(e) => {
-          const val = Number(e.currentTarget.value);
-          localOffsetMs = val;
-          editor.setAudioOffset(val);
+          setOffset(Number(e.currentTarget.value));
         }}
       />
-      <output>{formatSignedMs(localOffsetMs)}</output>
+      <span class="typed">
+        <input
+          type="number"
+          min={LOCAL_OFFSET_RANGE[0]}
+          max={LOCAL_OFFSET_RANGE[1]}
+          step="1"
+          aria-label={`${m.offset} (ms)`}
+          value={Math.round(localOffsetMs)}
+          onchange={(e) => {
+            const typed = e.currentTarget.valueAsNumber;
+            // An empty or invalid box goes back to the current offset instead of jumping to 0.
+            if (Number.isFinite(typed)) setOffset(typed);
+            else e.currentTarget.value = String(Math.round(localOffsetMs));
+          }}
+        />
+        <span class="unit">ms</span>
+      </span>
     </label>
 
     <p class="caption">{m.offsetHint}</p>
@@ -197,7 +213,7 @@
 
   .slider-row {
     display: grid;
-    grid-template-columns: 72px 1fr 72px;
+    grid-template-columns: 72px 1fr 112px;
     gap: var(--space-2);
     align-items: center;
     font-size: var(--fs-sm);
@@ -209,11 +225,28 @@
     accent-color: var(--accent);
   }
 
-  .slider-row output {
+  .typed {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .typed input {
+    min-width: 0;
+    width: 100%;
+    height: 34px;
+    padding: 0 var(--space-2);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--r-ctl);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .unit {
     font-size: var(--fs-xs);
     color: var(--faint);
-    text-align: right;
-    font-variant-numeric: tabular-nums;
   }
 
   .caption {

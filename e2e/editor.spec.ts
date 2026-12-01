@@ -647,7 +647,15 @@ test.describe('editor', () => {
     const offset = page.getByRole('slider', { name: 'Desfase' });
     await offset.fill('250');
     await offset.dispatchEvent('input');
-    await expect(page.getByText('+250 ms')).toBeVisible();
+    const typed = page.getByRole('spinbutton', { name: 'Desfase (ms)' });
+    await expect(typed).toHaveValue('250');
+
+    await typed.fill('-1200');
+    await typed.press('Enter');
+    await expect(offset).toHaveValue('-1200');
+    await typed.fill('99999');
+    await typed.blur();
+    await expect(typed).toHaveValue('15000');
 
     await page
       .getByRole('tabpanel', { name: 'Audio' })
